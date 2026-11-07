@@ -9,8 +9,10 @@ What is real and what is not (every run states this in its alerts and reports):
                local wall-clock hour match the run date in Bucharest. The analogue day is the latest
                same-weekday date not after the end of the validation split, so the forecast is out of
                sample for Model A (fit on train rows only) and never touches the test split.
-  SYNTHETIC    The distribution grid: one transformer per H3 res-7 parent of the candidate cells, rating
-               and base-load profile chosen by a fixed rule (PPC grid data is not public).
+  REAL/ASSUMED The distribution grid (GRI-58): transformer positions come from OSM power=transformer|substation
+               where one lies within 500 m of a candidate cell (REAL); other cells get one transformer per
+               H3 res-7 parent (ASSUMED). Ratings (250/400/630 kVA by a fixed rule), base-load profiles and the
+               cell-to-transformer mapping are ASSUMED always (PPC grid data is not public).
   HEURISTIC    Site demand per cell (gridsight.planning.heuristic_demand), the approved Model B fallback.
 """
 from __future__ import annotations
@@ -25,6 +27,7 @@ import pandas as pd
 from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 from gridsight.data.fetch_osm_places import name_map
+from gridsight.grid.osm_zones import MAX_MATCH_M, match_cells
 from gridsight.planning.heuristic_demand import anchor_kwh, build_cells
 
 SOURCE_TZ = "America/Los_Angeles"
@@ -70,17 +73,58 @@ def _read(path: Path) -> pd.DataFrame | None:
     return pd.read_parquet(path) if path.exists() else None
 
 
-def grid_zones_for(cells: pd.DataFrame) -> pd.DataFrame:
-    """SYNTHETIC zones: transformer = res-7 parent; rating and profile from fixed, documented rules."""
+def rating_for(parent_cell: str) -> float:
+    """ASSUMED rating rule: 250, 400 or 630 kVA picked by the hex id of the res-7 parent (OSM has no ratings)."""
+    return RATINGS_KVA[int(parent_cell, 16) % len(RATINGS_KVA)]
+
+
+def grid_zones_for(cells: pd.DataFrame, osm: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Zones: transformer position REAL where an OSM element is near the cell, else the ASSUMED res-7 parent rule.
+
+    Extra columns (outside the contract): transformer_source (`osm`|`assumed`), trafo_lat/trafo_lon (the element,
+    or the parent cell centre when assumed), rating_source and profile_source (always `assumed`).
+    """
     parent = cells.h3_id.map(lambda c: h3.cell_to_parent(c, TRANSFORMER_RES))
+    ll = pd.DataFrame([h3.cell_to_latlng(c) for c in cells.h3_id], columns=["lat", "lon"])
+    m = (match_cells(ll.assign(h3_id=cells.h3_id.to_numpy()), osm) if osm is not None
+         else pd.DataFrame(columns=["h3_id", "osm_id", "trafo_lat", "trafo_lon"])).set_index("h3_id")
+    tid, kva, src, pos = [], [], [], []
+    for cell, par in zip(cells.h3_id, parent):
+        if cell in m.index:
+            r = m.loc[cell]
+            el_parent = h3.latlng_to_cell(r.trafo_lat, r.trafo_lon, TRANSFORMER_RES)
+            tid.append("T_osm_" + r.osm_id.replace("/", ""))
+            kva.append(rating_for(el_parent))
+            src.append("osm")
+            pos.append((r.trafo_lat, r.trafo_lon))
+        else:
+            tid.append("T_" + par[:9])
+            kva.append(rating_for(par))
+            src.append("assumed")
+            pos.append(h3.cell_to_latlng(par))
     commercial = (cells.poi_office + cells.poi_retail) > (cells.poi_office + cells.poi_retail).median()
-    zones = pd.DataFrame({"h3_id": cells.h3_id, "transformer_id": "T_" + parent.str[:9],
-                          "rated_kva": [RATINGS_KVA[int(p, 16) % len(RATINGS_KVA)] for p in parent],
+    zones = pd.DataFrame({"h3_id": cells.h3_id, "transformer_id": tid, "rated_kva": kva,
                           "_commercial": commercial.to_numpy()})
     share = zones.groupby("transformer_id")._commercial.transform("mean")
     zones["base_load_profile_id"] = np.where(share > 0.5, "synthetic_commercial",
                                              np.where(share > 0.0, "synthetic_mixed", "synthetic_residential"))
-    return validate("grid_zones", zones.drop(columns="_commercial").reset_index(drop=True))
+    zones = zones.drop(columns="_commercial")
+    zones["transformer_source"] = src
+    zones["trafo_lat"], zones["trafo_lon"] = [p[0] for p in pos], [p[1] for p in pos]
+    zones["rating_source"] = zones["profile_source"] = "assumed"
+    # one rating per transformer (cells sharing an OSM element can sit in different res-7 parents)
+    zones["rated_kva"] = zones.groupby("transformer_id").rated_kva.transform("first")
+    return validate("grid_zones", zones.reset_index(drop=True))
+
+
+def grid_provenance(zones: pd.DataFrame) -> str:
+    """One line for reports and the dashboard: which grid elements are real and which are assumed."""
+    t = zones.drop_duplicates("transformer_id")
+    n_osm = int((t.transformer_source == "osm").sum())
+    return (f"grid: {len(t)} transformers over {len(zones)} candidate cells. REAL: {n_osm} transformer positions from "
+            f"OpenStreetMap (power=transformer|substation, within {MAX_MATCH_M:.0f} m of the cell). ASSUMED: "
+            f"{len(t) - n_osm} positions (H3 res-7 parent rule), every rating ({RATINGS_KVA[0]:.0f}/{RATINGS_KVA[1]:.0f}/"
+            f"{RATINGS_KVA[2]:.0f} kVA by a fixed rule), every base-load profile, and the cell-to-transformer mapping")
 
 
 def _prices(px: pd.DataFrame | None, ts: pd.DatetimeIndex, notes: list[str]) -> pd.DataFrame:
@@ -150,9 +194,11 @@ def load_real_inputs(processed: str | Path, date: str, city: str = "bucharest",
     top = cells_all.nlargest(N_CANDIDATES, "label_kwh")
     hub_cell = centre if centre in set(cells_all.h3_id) else top.h3_id.iloc[0]
     cand = pd.concat([top, cells_all[cells_all.h3_id == hub_cell]]).drop_duplicates("h3_id").reset_index(drop=True)
-    zones = grid_zones_for(cand)
-    notes.append(f"synthetic grid: {zones.transformer_id.nunique()} transformers over {len(cand)} candidate cells "
-                 f"(top {N_CANDIDATES} of {len(cells_all)} by heuristic demand)")
+    osm = _read(d / "grid_osm.parquet")
+    if osm is None:
+        notes.append("grid: grid_osm.parquet not found (make data FETCH=1); all transformer positions are ASSUMED")
+    zones = grid_zones_for(cand, osm)
+    notes.append(grid_provenance(zones) + f" (top {N_CANDIDATES} of {len(cells_all)} cells by heuristic demand)")
 
     names = name_map(_read(d / "osm_places.parquet"))
     if not names:
