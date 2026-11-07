@@ -25,7 +25,9 @@ def cash_flows(annual_demand_kwh: float, charger: dict, fin: dict) -> np.ndarray
     horizon = int(fin["horizon_years"])
     capex = float(charger["capex_eur"])
     cap_kwh = float(charger["power_kw"]) * HOURS_PER_YEAR * assumption(fin, "max_utilisation")
-    margin = float(fin["tariff_eur_per_kwh"]) - assumption(fin, "energy_cost_eur_per_kwh")
+    # A charger type may override the tariff (public AC is cheaper per kWh than DC); else the global one.
+    tariff = float(charger.get("tariff_eur_per_kwh", fin["tariff_eur_per_kwh"]))
+    margin = tariff - assumption(fin, "energy_cost_eur_per_kwh")
     opex = capex * assumption(fin, "opex_fraction_of_capex")
     growth = float(fin["ev_growth_multiplier_per_year"])
     years = np.arange(1, horizon + 1)
