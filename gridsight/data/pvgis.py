@@ -9,7 +9,8 @@ was not stated on the pages checked; flagged for human confirmation in data/mani
 
 Units: with `peakpower` in kW the `P` column is PV system power in W, so kW per kWp is P / 1000 / peakpower_kw.
 Time: the `time` column is read as UTC (checked on the 2020 sample: irradiance starts about 06:10 UTC,
-which matches Bucharest sunrise in UTC; local time would put it before sunrise).
+which matches Bucharest sunrise in UTC; local time would put it before sunrise). Stamps are at hh:10
+and are floored to the hour start.
 """
 from __future__ import annotations
 
@@ -64,7 +65,8 @@ def parse_seriescalc_csv(text: str, peakpower_kw: float = 1.0) -> pd.DataFrame:
     if not stamps:
         raise ContractError("pvgis: no hourly rows in response")
 
-    ts = pd.to_datetime(stamps, format="%Y%m%d:%H%M", utc=True)
+    # PVGIS stamps each hourly value at hh:10; the contract needs the hour start, so floor to the hour.
+    ts = pd.to_datetime(stamps, format="%Y%m%d:%H%M", utc=True).floor("h")
     df = pd.DataFrame({"ts": ts, "pv_kw_per_kwp": [w / 1000.0 / peakpower_kw for w in watts]})
     return validate("pv_profile", df.sort_values("ts").reset_index(drop=True))
 

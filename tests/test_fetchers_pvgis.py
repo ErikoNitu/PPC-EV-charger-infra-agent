@@ -1,6 +1,7 @@
 """PVGIS fetcher tests (GRI-14). Inline synthetic fixtures only; no network access."""
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from gridsight.contracts.schemas import ContractError
@@ -37,7 +38,7 @@ def test_parse_fixture_maps_watts_to_kw_per_kwp():
     assert list(df.columns) == ["ts", "pv_kw_per_kwp"]
     assert len(df) == 4
     assert str(df["ts"].dt.tz) == "UTC"
-    assert df["ts"].iloc[2].hour == 6 and df["ts"].iloc[2].minute == 10
+    assert df["ts"].iloc[2] == pd.Timestamp("2099-01-01 06:00", tz="UTC")
     assert df["pv_kw_per_kwp"].iloc[3] == pytest.approx(0.09363)
 
 
