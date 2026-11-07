@@ -61,6 +61,31 @@ def operations_report(outputs: Path) -> str:
     return "\n".join(L)
 
 
+def grid_inputs_section(outputs: Path) -> list[str]:
+    """GRI-58: which grid elements are real and which assumed, and how much the assumed ratings matter."""
+    from gridsight.grid.sensitivity import to_markdown as sens_md
+
+    zp, sp = outputs / "grid_zones.csv", outputs / "grid_sensitivity.csv"
+    if not zp.exists() or "transformer_source" not in pd.read_csv(zp, nrows=1):
+        return []
+    z = pd.read_csv(zp)
+    t = z.drop_duplicates("transformer_id")
+    n_osm = int((t.transformer_source == "osm").sum())
+    L = ["## Grid inputs: real vs assumed", "",
+         "| Grid element | Status | Source / rule |", "|---|---|---|",
+         f"| Transformer position, {n_osm} of {len(t)} | REAL | OpenStreetMap `power=transformer` / `power=substation` "
+         "within 500 m of the candidate cell (ODbL) |",
+         f"| Transformer position, {len(t) - n_osm} of {len(t)} | ASSUMED | one transformer per H3 res-7 parent cell |",
+         "| Transformer rating (250 / 400 / 630 kVA) | ASSUMED | fixed rule on the res-7 parent id; OSM carries no ratings |",
+         "| Base-load profile | ASSUMED | `synthetic_residential` / `_commercial` / `_mixed` by the cells' POI mix |",
+         "| Cell-to-transformer mapping | ASSUMED | nearest OSM element, not the operator's topology (not public) |", ""]
+    if sp.exists():
+        L += ["### Sensitivity of the planning result to the assumed ratings", "",
+              "Every rating scaled (0.5x smaller, 1x as assumed, 2x larger); same candidate cells, budget and site limit.", "",
+              sens_md(pd.read_csv(sp)), ""]
+    return L
+
+
 def investment_report(outputs: Path) -> str | None:
     from gridsight.planning.portfolio import compare
 
@@ -72,6 +97,7 @@ def investment_report(outputs: Path) -> str | None:
     tof = dict(pd.read_csv(zones)[["h3_id", "transformer_id"]].values) if zones.exists() else None
     cmp = compare(pd.read_parquet(sa_path), BUDGET_EUR, N_SITES, tof).set_index("method")
     L += ["## ILP portfolio vs greedy top-N baseline", "", _table(cmp, "method"), ""]
+    L += grid_inputs_section(outputs)
     return "\n".join(L)
 
 
