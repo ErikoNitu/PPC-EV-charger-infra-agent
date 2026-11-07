@@ -28,8 +28,8 @@ error-analysis: ## M4 error analysis: synthetic stress frame, plus real Palo Alt
 	  $(PY) -m gridsight.models.error_analysis --report reports/error_analysis_palo_alto.md --test-dir outputs/error_analysis_palo_alto; fi
 run:         ## real-data pipeline when data/processed exists (make data FETCH=1), else the synthetic stub
 	$(PY) -m gridsight.run --city bucharest --date 2025-06-12 $(if $(DATA_DIR),--data-dir $(DATA_DIR),)
-app:         ## make app: Streamlit UI; creates synthetic demo outputs first if any file the app reads is missing
-	@(test -f outputs/site_assessment.parquet && test -f outputs/schedule.csv && test -f outputs/grid_check_result.csv && test -f outputs/decision_log.json && test -f outputs/review_queue.json) || $(PY) -m app.demo_outputs
+app:         ## make app: Streamlit UI; first fills in missing outputs: real pipeline when data/processed exists (needs make train), else synthetic demo
+	$(PY) -m app.prepare_outputs
 	$(PY) -m streamlit run app/main.py
 test:
 	$(PY) -m pytest -q

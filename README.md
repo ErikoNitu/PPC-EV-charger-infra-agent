@@ -47,7 +47,17 @@ Outputs land in `outputs/`: `schedule.csv`, `forecast.csv`, `ops_kpis.csv`, `gri
 
 ## Dashboard
 
-`make app` opens four pages, all read from `outputs/` (the **Run agent** button re-runs the pipeline):
+`make app` first fills in any missing file the dashboard reads (`app/prepare_outputs.py`), then opens the dashboard:
+
+- **Real data present** (`data/processed/palo_alto/site_hourly.parquet`, from `make data FETCH=1`): it runs the real
+  pipeline, the same command as `make run`. This needs the trained Model A (`make train`). Without it, `make app`
+  stops with a message and writes nothing.
+- **No real data** (clean clone, CI): it writes synthetic demo outputs (`python -m app.demo_outputs`).
+- **Outputs already present:** it does nothing.
+
+Every page shows a banner when the loaded run is synthetic (`run_meta.json` missing or `mode` not `real`).
+
+The pages below are read from `outputs/` (the **Run agent** button re-runs the pipeline):
 
 - **Map:** demand per H3 cell, existing stations, synthetic transformer zones coloured by headroom, ranked candidate
   sites, and a detail panel with the score breakdown, financials and the terms behind the demand estimate.
