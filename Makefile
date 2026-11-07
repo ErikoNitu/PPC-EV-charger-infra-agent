@@ -14,12 +14,17 @@ train:       ## tune on val, write outputs/model_a incl. the saved model (SOURCE
 	$(PY) -m gridsight.models.train --source $(SOURCE)
 WORLD_OUT ?= outputs/world_model
 WORLD_DAYS ?= 64
-world-train:  ## generate synthetic grid data and train the small CPU world model (independent of Model A)
-	$(PY) -m gridsight.extra.world_model train --out "$(WORLD_OUT)" --days $(WORLD_DAYS)
+WORLD_BACKEND ?= lightgbm
+WORLD_DEVICE ?= auto
+WORLD_WORKERS ?= 1
+WORLD_EPOCHS ?= 300
+WORLD_BATCH_SIZE ?= 2048
+world-train:  ## neural backend supports CUDA; lightgbm remains the small CPU option
+	$(PY) -m gridsight.extra.world_model train --out "$(WORLD_OUT)" --days $(WORLD_DAYS) --backend $(WORLD_BACKEND) --device $(WORLD_DEVICE) --workers $(WORLD_WORKERS) --epochs $(WORLD_EPOCHS) --batch-size $(WORLD_BATCH_SIZE)
 world-eval:   ## compare the saved world model with a baseline on unseen simulated days
-	$(PY) -m gridsight.models.evaluation --world-model "$(WORLD_OUT)"
+	$(PY) -m gridsight.models.evaluation --world-model "$(WORLD_OUT)" --world-device $(WORLD_DEVICE) --world-workers $(WORLD_WORKERS)
 world-demo:   ## compare two action rollouts and verify their grid response against pandapower
-	$(PY) -m gridsight.extra.world_model demo --out "$(WORLD_OUT)"
+	$(PY) -m gridsight.extra.world_model demo --out "$(WORLD_OUT)" --device $(WORLD_DEVICE)
 eval:        ## test-set evaluation, then the pipeline run, then rebuild reports/ (needs `make train` first)
 	$(PY) -m gridsight.models.evaluation --source $(SOURCE)
 	$(PY) -m gridsight.run --city bucharest --date 2025-06-12 $(if $(DATA_DIR),--data-dir $(DATA_DIR),)

@@ -67,11 +67,13 @@ def main() -> None:
     ap.add_argument("--out", default="outputs/model_a")
     ap.add_argument("--world-model", type=Path, help="evaluate a saved hub world model instead of Model A")
     ap.add_argument("--world-days", type=int, default=8, help="held-out synthetic days for world-model evaluation")
+    ap.add_argument("--world-device", choices=("auto", "cpu", "cuda"), default="cpu")
+    ap.add_argument("--world-workers", type=int, default=1)
     a = ap.parse_args()
     if a.world_model is not None:
         try:
-            evaluate_world_model(a.world_model, a.world_days)
-        except (ValueError, FileNotFoundError) as exc:
+            evaluate_world_model(a.world_model, a.world_days, a.world_device, a.world_workers)
+        except (ValueError, FileNotFoundError, ImportError) as exc:
             ap.exit(1, f"world-model evaluation: {exc}\n")
         return
     cfg = load_config()
@@ -117,24 +119,27 @@ def evaluate_window(models: dict, site_hourly: pd.DataFrame, lo: str, hi: str) -
     return evaluate(models, site_hourly, {"window": [lo, hi]}, "window")
 
 
-def evaluate_world_model(directory: Path, days: int = 8) -> pd.DataFrame:
+def evaluate_world_model(directory: Path, days: int = 8, device: str = "cpu", workers: int = 1) -> pd.DataFrame:
     """Generate unseen synthetic scenarios here only; never feed them back into training.
 
     The simple reference ignores transformer losses and assumes nominal voltage. This is
     a simulator-emulation evaluation, not evidence about actual Bucharest grid performance.
     """
-    from gridsight.extra.world_model import TARGETS, WorldModel, features, simulation_data
+    from gridsight.extra.world_model import TARGETS, WorldModel, simulation_data
+    from gridsight.grid.profiles import POWER_FACTOR
 
-    model = WorldModel.load(directory)
+    model = WorldModel.load(directory, device=device)
     seen = model.metadata["train_scenarios"] + model.metadata["val_scenarios"]
     first = max(seen) + 1
     print(f"Evaluating {days} unseen synthetic days starting at scenario {first}...", flush=True)
-    test = simulation_data(model.spec, days, model.metadata["seed"], first_day=first)
+    rich = model.metadata.get("backend") == "neural"
+    test = simulation_data(model.spec, days, model.metadata["seed"], first_day=first, rich=rich, workers=workers)
+    pf, vm = test.get("power_factor", POWER_FACTOR), test.get("supply_voltage_pu", 1.0)
     predictions = {
         "lossless_baseline": pd.DataFrame({
-            "loading_pct": 100.0 * features(model.spec, test.base_load_kw, test.charge_kw).total_load_pu,
-            "voltage_pu": np.ones(len(test))}),
-        "world_model": model.predict(test.base_load_kw, test.charge_kw)}
+            "loading_pct": 100.0 * (test.base_load_kw + test.charge_kw) / (model.spec.rated_kva * pf * vm),
+            "voltage_pu": np.broadcast_to(vm, (len(test),))}),
+        "world_model": model.predict(test.base_load_kw, test.charge_kw, pf, vm)}
     limits = model.metadata["grid_limits"]
 
     def unsafe(frame):
@@ -151,6 +156,8 @@ def evaluate_world_model(directory: Path, days: int = 8) -> pd.DataFrame:
             row.update({target + "_mae": float(np.abs(error).mean()),
                         target + "_max_error": float(np.abs(error).max())})
             detailed[f"{name}_{target}"] = prediction[target]
+            if target + "_std" in prediction:
+                detailed[f"{name}_{target}_std"] = prediction[target + "_std"]
         row["unsafe_steps"] = int(actual_unsafe.sum())
         row["missed_unsafe_steps"] = int((actual_unsafe & ~unsafe(prediction)).sum())
         rows.append(row)
@@ -162,7 +169,9 @@ def evaluate_world_model(directory: Path, days: int = 8) -> pd.DataFrame:
               f"Scenarios: {first} through {first + days - 1}; seed: {model.metadata['seed']}. "
               "Loading errors are percentage points; voltage errors are p.u.\n\n" + to_markdown(result)
               + "\n\n`missed_unsafe_steps` counts physics violations that the predictor missed. "
-              "Predicted limits are not a safety guarantee. The model is not installed as the live controller.\n")
+              "Predicted limits are not a safety guarantee. Neural ensemble standard deviations in the "
+              "prediction file measure disagreement, not calibrated confidence. "
+              "The model is not installed as the live controller.\n")
     (directory / "test_metrics.md").write_text(report)
     print(report)
     return result

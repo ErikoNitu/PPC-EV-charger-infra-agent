@@ -8,6 +8,8 @@ dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapow
 [project.optional-dependencies]
 app = ["streamlit", "pydeck"]
 geo = ["rasterio"]   # GHSL population fetcher only
+# macOS: newer torch wheels conflict with LightGBM's libomp (pytorch/pytorch#191933).
+world = ["torch>=2.7,<3; platform_system != 'Darwin'", "torch>=2.10,<2.11; platform_system == 'Darwin'"]
 graph = ["code-review-graph>=2.3.9,<3"]   # MCP graph server for agents (.mcp.json); PyPI package, console script code-review-graph
 dev = ["pytest", "ruff", "streamlit", "pydeck"]
 

@@ -120,11 +120,11 @@ their cards rather than widening the page.
 
 ## Optional hub world model
 
-`make world-train` generates synthetic grid scenarios and trains a small hybrid model on CPU using existing
-dependencies. `make world-eval` evaluates unseen days against a simple baseline; `make world-demo` compares
-two charging-action rollouts with the physics simulator. Artifacts stay in `outputs/world_model/`.
-This is a standalone proof of concept: learned transformer loading/voltage plus exact energy accounting.
-See [the world-model guide](docs/world_model.md) for commands, the Python API and limitations.
+The standalone world model combines learned transformer loading/voltage with exact energy accounting.
+An optional PyTorch ensemble supports NVIDIA GPUs, varying power factor/supply voltage, batched rollouts,
+and model-disagreement estimates. See [the RTX 5070 setup and training guide](docs/world_model.md).
+The original CPU workflow remains `make world-train`, `make world-eval`, `make world-demo`; it uses
+LightGBM and writes to `outputs/world_model/`. Both backends evaluate unseen simulated days against a baseline.
 
 ## Robustness
 
