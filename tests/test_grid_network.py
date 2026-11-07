@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from gridsight.contracts.schemas import validate
 from gridsight.grid.network import PandapowerGrid
 from gridsight.grid.profiles import base_load_kw, profile_ids
 from gridsight.synthetic.generate import generate
@@ -58,3 +59,50 @@ def test_build_rejects_inconsistent_zones():
     z2 = generate()["grid_zones"]
     with pytest.raises(ValueError):
         PandapowerGrid().build(pd.concat([z2, z2.iloc[:1]], ignore_index=True))
+
+
+def _extra(kw, ts):
+    return pd.DataFrame({"transformer_id": ["T0"], "ts": [ts], "extra_load_kw": [kw]})
+
+
+def test_check_clean_case(grid):
+    ts = pd.Timestamp("2025-05-20 03:00", tz="UTC")
+    out = grid.check(_extra(5.0, ts))
+    validate("grid_check_result", out)
+    assert len(out) == 3 and set(out.transformer_id) == {"T0", "T1", "T2"}
+    assert not out.overload.any() and not out.voltage_violation.any()
+    assert (out.headroom_kw > 0).all()
+    assert (out.min_voltage_pu == out.max_voltage_pu).all()
+
+
+def test_check_violation_case(grid):
+    ts = pd.Timestamp("2025-05-20 18:00", tz="UTC")
+    out = grid.check(_extra(2000.0, ts)).set_index("transformer_id")
+    assert out.loc["T0", "overload"] and out.loc["T0", "loading_pct"] > 100
+    assert out.loc["T0", "headroom_kw"] == 0.0
+    assert not out.loc["T1", "overload"] and not out.loc["T1", "voltage_violation"]
+
+
+def test_check_voltage_violation_with_tight_band():
+    cfg = {"grid": {"max_loading_pct": 100, "voltage_pu": [0.999, 1.05]}}
+    g = PandapowerGrid(cfg)
+    g.build(generate()["grid_zones"])
+    ts = pd.Timestamp("2025-05-20 18:00", tz="UTC")
+    assert g.check(_extra(100.0, ts)).voltage_violation.any()
+
+
+def test_check_deterministic_and_headroom_consistent(grid):
+    ts = pd.Timestamp("2025-05-20 18:00", tz="UTC")
+    a, b = grid.check(_extra(50.0, ts)), grid.check(_extra(50.0, ts))
+    pd.testing.assert_frame_equal(a, b)
+    base = grid.check(_extra(0.0, ts)).set_index("transformer_id")
+    full = grid.check(_extra(base.loc["T0", "headroom_kw"], ts)).set_index("transformer_id")
+    assert full.loc["T0", "loading_pct"] == pytest.approx(100.0, abs=3.0)  # linear estimate; losses are quadratic
+
+
+def test_check_rejects_bad_input(grid):
+    ts = pd.Timestamp("2025-05-20 03:00", tz="UTC")
+    with pytest.raises(ValueError):
+        grid.check(_extra(-1.0, ts))
+    with pytest.raises(KeyError):
+        grid.check(pd.DataFrame({"transformer_id": ["X"], "ts": [ts], "extra_load_kw": [1.0]}))

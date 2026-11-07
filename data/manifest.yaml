@@ -69,7 +69,6 @@ sources:
       code and the terms could not be verified against the official ENTSO-E guide. The code skips cleanly when
       the token is absent.
     verified_sample: null
-sources:
   - name: osm_poi_roads
     description: OpenStreetMap POIs and roads aggregated per H3 cell (D5, GRI-12)
     url: https://overpass-api.de/api/interpreter
@@ -79,4 +78,78 @@ sources:
     retrieval_date: pending   # filled by the data-fetch workflow run
     row_count: pending
     sha256: pending
+
+  - id: acn_data_sessions
+    ticket: GRI-10
+    contract: sessions
+    module: gridsight/data/fetch_acn_data.py
+    url: https://ev.caltech.edu/api/v1/sessions/{site_id}   # site_id in caltech, jpl, office001
+    docs: https://ev.caltech.edu/dataset
+    licence: >-
+      Not stated on the dataset page (no formal terms found). The page asks users to cite the ACN-Data paper
+      when used in published work. Human decision needed before any redistribution.
+    retrieved: "2026-11-07"
+    status: data-blocked
+    blocked_reason: >-
+      1) ACN_DATA_TOKEN is not set (human key, ticket GRI-9); the API requires a registered token.
+      2) Licence not stated; the redistribution terms need a human decision.
+      3) The list key of the JSON response is not documented; the parser takes the first list-valued key.
+      The code skips cleanly when the token is absent and writes no output.
+    verified_sample: null
+    notes: >-
+      Endpoints, token handling (token as Basic-auth username, blank password), the session field names and
+      25-per-page paging are from the documentation page. kWhRequested and requestedDeparture are read from
+      userInputs; the docs summary did not list them there, so they are nullable and unverified against a live response.
+      City for office001 is unknown.
+
+  # GRI-10: the three sources below have no fetcher module yet. No verified download endpoint or
+  # field list was found, so no URL is guessed and `scripts/fetch_all.sh` is not given a broken module.
+
+  - id: palo_alto_sessions
+    ticket: GRI-10
+    contract: sessions
+    module: null
+    url: null
+    docs: null
+    licence: not determined (no public session dataset found)
+    retrieved: "2026-11-07"
+    status: data-blocked
+    blocked_reason: >-
+      No documented public Palo Alto EV charging session dataset was found. The City of Palo Alto open data
+      portal (data.cityofpaloalto.org) was searched without result. The 2025 multifamily EV rebate terms say
+      CPAU receives charging information from networked chargers; that is not a public dataset.
+      Needs a human lead (a named portal dataset or a data-sharing agreement).
+    verified_sample: null
+
+  - id: boulder_ev_sessions
+    ticket: GRI-10
+    contract: sessions
+    module: null
+    url: null   # no verified CSV download link yet; the data dictionary below was verified
+    docs: https://open-data.bouldercolorado.gov/maps/95992b3938be4622b07f0b05eba95d4c_0/explore
+    data_dictionary: https://webappsprod.bouldercolorado.gov/opendata/ev_datadictionary.csv
+    licence: CC0 1.0 (catalogue licence, as stated in the search result for the City of Boulder open data portal; the dataset page itself was not readable)
+    retrieved: "2026-11-07"
+    status: data-blocked
+    blocked_reason: >-
+      1) The dataset page is a map viewer with no visible download link, so the CSV endpoint is unverified.
+      2) The dataset covers city-owned stations; the portal says one row per charging transaction, and the
+      dictionary gives transaction date, start time, charging minutes and kWh. It has no disconnect time or session id. It does not map cleanly to the sessions contract
+      without a modelling decision (a human call on the disconnect time and session id).
+      3) The dictionary was fetched and rendered as paraphrase, so exact field names need a check.
+    verified_sample: null
+
+  - id: dundee_ev_charge_point_usage
+    ticket: GRI-10
+    contract: sessions
+    module: null
+    url: null   # per-year dataset pages exist on data.dundeecity.gov.uk; no verified CSV endpoint
+    docs: https://data.dundeecity.gov.uk/datasets/80df5f177b8c4a94b2bc692835801e8e   # 2023 dataset page
+    licence: unclear. The 2024 dataset page reads "No License Provided. Request permission to use"; the 2023 licence was not visible.
+    retrieved: "2026-11-07"
+    status: licence-review
+    blocked_reason: >-
+      Licence unclear: publishing or redistributing Dundee data needs permission from the council until a licence is
+      confirmed. The CSV download link and field list were not verified, so no fetcher was written. Human decision needed.
+    verified_sample: null
 
