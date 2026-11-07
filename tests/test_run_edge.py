@@ -11,7 +11,7 @@ from gridsight.run import main, run
 
 # Output files written by gridsight.run.run (A2 added review_queue.json; A3 added the investment report and
 # site_assessment.parquet for the dashboard).
-FILES = ["alerts.json", "decision_log.json", "forecast.csv", "investment_report.md", "report.md", "review_queue.json",
+FILES = ["alerts.json", "decision_log.json", "forecast.csv", "investment_report.md", "report.md", "review_queue.json", "run_meta.json",
          "schedule.csv", "site_assessment.parquet"]
 
 
@@ -26,7 +26,13 @@ def test_run_output_is_deterministic_for_a_fixed_seed(tmp_path):
     run("bucharest", "2025-06-12", tmp_path / "one")
     run("bucharest", "2025-06-12", tmp_path / "two")
     for name in FILES:
+        if name == "run_meta.json":   # wall-clock timings differ by design; everything else must match
+            continue
         assert (tmp_path / "one" / name).read_bytes() == (tmp_path / "two" / name).read_bytes(), name
+    strip = lambda m: {k: v for k, v in m.items() if k not in ("started", "finished", "seconds_total")} | {  # noqa: E731
+        "stages": [{k: v for k, v in s.items() if k != "seconds"} for s in m["stages"]]}
+    one, two = (json.loads((tmp_path / d / "run_meta.json").read_text()) for d in ("one", "two"))
+    assert strip(one) == strip(two)
 
 
 def test_run_schedule_file_is_contract_valid(tmp_path):

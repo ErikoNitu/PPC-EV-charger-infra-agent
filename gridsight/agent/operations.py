@@ -8,14 +8,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from gridsight.grid.network import PandapowerGrid
 from gridsight.ops import kpis
-from gridsight.ops.lp_controller import simulate_hub_lp
+from gridsight.ops.lp_controller import _hourly_lookup, simulate_hub_lp
 from gridsight.ops.simulator import STEP_H, simulate_hub
 
 PV_KWP = 50.0   # rooftop PV assumed at the hub (scope doc 5b); only used for the self-consumption KPI
+HEADROOM_MARGIN = 0.95   # same default as simulate_hub_lp: the LP sees 95% of the grid-check headroom
 
 
 @dataclass
@@ -25,6 +27,9 @@ class OpsResult:
     grid_check: pd.DataFrame          # hub transformer under the LP schedule (`grid_check_result`)
     grid_check_uncontrolled: pd.DataFrame
     alerts: list[dict] = field(default_factory=list)
+    timeseries: pd.DataFrame | None = None   # 15-min: power per controller, PV, cap, price, loading (for the UI)
+    sessions: pd.DataFrame | None = None     # hub sessions with energy delivered per controller
+    meta: dict = field(default_factory=dict)
 
 
 def p90_reserve(forecast: pd.DataFrame, hub_site: str) -> pd.DataFrame | None:
@@ -99,4 +104,24 @@ def operate_hub(ops, grid_zones: pd.DataFrame, prices: pd.DataFrame, pv: pd.Data
     if unmet > 0:
         alerts.append(dict(ts=iso, type="alert", message=(
             f"unmet_demand: {unmet:.0%} of sessions at {hub} leave before their energy is delivered under the LP")))
-    return OpsResult(schedule=lp, kpis=table, grid_check=chk_lp, grid_check_uncontrolled=chk_unc, alerts=alerts)
+    chk_base = _grid_check(grid, tid, lp.iloc[0:0], steps)
+    load = lambda s: s.groupby("ts").power_kw.sum().reindex(steps, fill_value=0.0).to_numpy()  # noqa: E731
+    pv_kw = (_hourly_lookup(pv.set_index("ts").pv_kw_per_kwp, steps) * PV_KWP if pv is not None and len(pv)
+             else np.zeros(len(steps)))
+    timeseries = pd.DataFrame({
+        "ts": steps, "lp_kw": load(lp), "uncontrolled_kw": load(unc), "pv_kw": pv_kw,
+        "cap_kw": chk_base.headroom_kw.to_numpy() * HEADROOM_MARGIN,
+        "price_eur_mwh": _hourly_lookup(prices.set_index("ts").eur_per_mwh, steps),
+        "loading_lp_pct": chk_lp.loading_pct.to_numpy(), "loading_uncontrolled_pct": chk_unc.loading_pct.to_numpy(),
+        "loading_base_pct": chk_base.loading_pct.to_numpy()})
+    sessions = sess[["session_id", "station_id", "connect_ts", "disconnect_ts", "kwh_delivered"]].rename(
+        columns={"kwh_delivered": "kwh_requested"}).assign(
+        kwh_lp=sess.session_id.map(delivered_lp).fillna(0.0).to_numpy(),
+        kwh_uncontrolled=sess.session_id.map(delivered_unc).fillna(0.0).to_numpy())
+    rated = float(grid_zones.loc[grid_zones.transformer_id == tid, "rated_kva"].iloc[0])
+    meta = {"hub_id": hub, "hub_cell": ops.hub_cell, "transformer_id": tid, "rated_kva": rated,
+            "charger_kw": ops.charger_kw, "n_chargers": int(sess.station_id.nunique()), "n_sessions": len(sess),
+            "pv_kwp": PV_KWP, "battery": "off", "headroom_margin": HEADROOM_MARGIN,
+            "analogue_date": str(ops.analogue_date.date()), "source_site": ops.hub_site}
+    return OpsResult(schedule=lp, kpis=table, grid_check=chk_lp, grid_check_uncontrolled=chk_unc, alerts=alerts,
+                     timeseries=timeseries, sessions=sessions, meta=meta)

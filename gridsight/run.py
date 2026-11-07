@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -72,6 +73,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    clock = _Stages()
     cfg = load_confidence(config_path)
     hour = pd.Timestamp(date, tz="UTC")
     ts = pd.date_range(hour, periods=24, freq="h")
@@ -93,6 +95,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         sh["ts"] = pd.to_datetime(sh.ts, utc=True)
         issues.append(dict(kind="input_unusable", reason=f"{type(exc).__name__}: {exc}"))
     sites = sorted(sh.site_id.unique())
+    clock.mark("perceive")
     stats = history_stats(sh)
     baseline = baseline_forecast(sh, sites, ts)
     degraded = any(i["kind"] == "input_unusable" for i in issues)
@@ -106,6 +109,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         fc = baseline
         degraded = True
     validate("forecast", fc)
+    clock.mark("estimate")
     ops_res, ops = None, data.get("ops")
     if ops is not None:                                           # decide: LP controller at the hub
         try:
@@ -121,6 +125,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
             power_kw=fc.groupby("ts").p50.sum().reindex(ts, fill_value=0.0).values / 4,
             binding_constraint="stub"))                           # decide (stub)
     validate("schedule", sched)
+    clock.mark("operate")
 
     alerts = [dict(ts=hour.isoformat(), type="alert", message=f"data_note: {n}") for n in notes]
     alerts += [dict(ts=hour.isoformat(), type="alert", message=f"{i['kind']}: {i['reason']}",
@@ -142,6 +147,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         alerts += plan.alerts
     else:
         alerts.append(alert(hour.isoformat(), f"planning_unavailable: {plan_unavailable}"))
+    clock.mark("plan")
 
     log, queue = DecisionLog(), ReviewQueue()                     # explain + log
     binding = explain_binding_constraints(sched)
@@ -195,6 +201,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
                          forecast_refs=sorted(fc.model_version.unique()), confidence=0.0,
                          status="human_review", explanation={"issues": issues})
         queue.add(did, "*", reasons, 0.0)
+    clock.mark("log")
     dec = log.write(out / "decision_log.json")
     write_schedule(sched, out / "schedule.csv")
     validate("forecast", fc)
@@ -203,8 +210,20 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         ops_res.grid_check.to_csv(out / "grid_check_result.csv", index=False)
         ops_res.grid_check_uncontrolled.to_csv(out / "grid_check_uncontrolled.csv", index=False)
         ops_res.kpis.to_csv(out / "ops_kpis.csv")
-    if data_dir is not None and data.get("grid_zones") is not None:
-        data["grid_zones"].to_csv(out / "grid_zones.csv", index=False)   # SYNTHETIC zones, for reports
+        ops_res.timeseries.to_csv(out / "ops_timeseries.csv", index=False)
+        ops_res.sessions.to_csv(out / "ops_sessions.csv", index=False)
+        (out / "ops_meta.json").write_text(json.dumps(ops_res.meta, indent=2))
+    if data_dir is not None:                                      # map layers for the dashboard
+        if data.get("grid_zones") is not None:
+            data["grid_zones"].to_csv(out / "grid_zones.csv", index=False)   # SYNTHETIC zones
+            try:
+                _transformer_headroom(data["grid_zones"], ts).to_csv(out / "transformer_headroom.csv", index=False)
+            except Exception as exc:  # noqa: BLE001 - a map layer must never crash the run
+                notes.append(f"transformer_headroom unavailable: {type(exc).__name__}: {exc}")
+        if data.get("cells_all") is not None:
+            data["cells_all"].to_parquet(out / "cells.parquet", index=False)
+        if data.get("stations") is not None:
+            data["stations"].to_parquet(out / "stations.parquet", index=False)
     write_alerts(alerts, out / "alerts.json")
     queue.write(out / "review_queue.json")
     real = data_dir is not None
@@ -216,8 +235,78 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
                             plan.selection if plan else pd.DataFrame(), out / "investment_report.md",
                             budget_eur=BUDGET_EUR, n_sites=N_SITES, low_confidence=LOW_CONFIDENCE,
                             unavailable=plan_unavailable, data_note=REAL_INVEST_NOTE if real else None)
+    clock.mark("act")
+    meta = _run_meta(city, date, seed, data_dir, clock, sh, sites, fc, ops_res, plan, plan_unavailable, dec, queue,
+                     alerts, issues, notes, degraded)
+    (out / "run_meta.json").write_text(json.dumps(meta, indent=2, default=str))
     return {"files": sorted(p.name for p in out.iterdir()), "review_entries": len(queue),
             "n_alerts": len(alerts)}
+
+
+class _Stages:
+    """Wall-clock timing of the pipeline stages (for run_meta.json and the Agent log view)."""
+
+    def __init__(self) -> None:
+        self.started = pd.Timestamp.now(tz="UTC")
+        self._last = time.perf_counter()
+        self.seconds: dict[str, float] = {}
+
+    def mark(self, name: str) -> None:
+        now = time.perf_counter()
+        self.seconds[name] = round(now - self._last, 2)
+        self._last = now
+
+
+def _transformer_headroom(zones: pd.DataFrame, ts: pd.DatetimeIndex) -> pd.DataFrame:
+    """Base-load peak per (SYNTHETIC) transformer over the run day: loading and headroom at the peak hour."""
+    from gridsight.grid.network import PandapowerGrid
+
+    g = PandapowerGrid()
+    g.build(zones)
+    tids = sorted(zones.transformer_id.unique())
+    res = g.check(pd.concat([pd.DataFrame({"transformer_id": t, "ts": ts, "extra_load_kw": 0.0}) for t in tids]))
+    peak = res.loc[res.groupby("transformer_id").loading_pct.idxmax()].set_index("transformer_id")
+    z = zones.groupby("transformer_id").agg(rated_kva=("rated_kva", "first"), n_cells=("h3_id", "size"),
+                                            base_load_profile_id=("base_load_profile_id", "first"))
+    out = z.join(peak[["ts", "loading_pct", "headroom_kw"]]).rename(
+        columns={"ts": "peak_ts", "loading_pct": "peak_loading_pct", "headroom_kw": "peak_headroom_kw"})
+    out["headroom_pct"] = 100.0 - out.peak_loading_pct
+    return out.reset_index()
+
+
+def _run_meta(city, date, seed, data_dir, clock, sh, sites, fc, ops_res, plan, plan_unavailable, dec, queue,
+              alerts, issues, notes, degraded) -> dict:
+    """What the Agent log view shows per stage. Every number is counted from this run's objects."""
+    flagged = [dict(reason=i["reason"], rows=int(i.get("rows", 0))) for i in issues if i["kind"] == "input_quality"]
+    kinds = {i["kind"] for i in issues}
+    fallback = bool(fc.is_fallback.any())
+    n_review = int((dec.status == "human_review").sum()) if len(dec) else 0
+    cmd = f"python -m gridsight.run --city {city} --date {date}" + (f" --data-dir {data_dir}" if data_dir else "")
+    stages = [
+        dict(name="Perceive", status="degraded" if "input_unusable" in kinds else ("flagged" if flagged else "ok"),
+             summary=f"{len(sh):,} site-hours from {len(sites)} sites validated; "
+                     f"{sum(f['rows'] for f in flagged):,} rows flagged", seconds=clock.seconds.get("perceive")),
+        dict(name="Estimate", status="fallback" if fallback or "model_failure" in kinds else "ok",
+             summary=f"{', '.join(sorted(fc.model_version.unique())) or 'no model'} for {fc.entity_id.nunique()} sites",
+             seconds=clock.seconds.get("estimate")),
+        dict(name="Operate", status="failed" if "operations_failure" in kinds else ("ok" if ops_res else "stub"),
+             summary=(f"LP vs uncontrolled at hub {ops_res.meta['hub_id']}: {ops_res.meta['n_sessions']} sessions, "
+                      f"transformer {ops_res.meta['transformer_id']}") if ops_res else "placeholder schedule (no hub data)",
+             seconds=clock.seconds.get("operate")),
+        dict(name="Plan", status="ok" if plan is not None else "unavailable",
+             summary=(f"{plan.assessments.h3_id.nunique()} cells x {plan.assessments.charger_type.nunique()} charger "
+                      f"types grid-checked; portfolio of {len(plan.selection)} sites") if plan is not None
+             else f"unavailable: {plan_unavailable}", seconds=clock.seconds.get("plan")),
+        dict(name="Log", status="review" if n_review else "ok",
+             summary=f"{len(dec)} decisions linked to inputs and forecasts; {n_review} need a person",
+             seconds=clock.seconds.get("log")),
+        dict(name="Act", status="ok", summary=f"schedule, reports and {len(alerts)} alerts written",
+             seconds=clock.seconds.get("act")),
+    ]
+    return dict(city=city, date=date, seed=seed, mode="real" if data_dir else "synthetic", command=cmd,
+                started=clock.started.isoformat(), finished=pd.Timestamp.now(tz="UTC").isoformat(),
+                seconds_total=round(sum(v for v in clock.seconds.values() if v), 2), degraded=bool(degraded),
+                stages=stages, input_checks=flagged, notes=notes, review_entries=len(queue))
 
 
 def _report_sections(notes: list[str], ops_res) -> list[str]:
