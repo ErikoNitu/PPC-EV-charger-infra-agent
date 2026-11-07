@@ -24,6 +24,7 @@ import pandas as pd
 
 from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
+from gridsight.data.fetch_osm_places import name_map
 from gridsight.planning.heuristic_demand import anchor_kwh, build_cells
 
 SOURCE_TZ = "America/Los_Angeles"
@@ -150,9 +151,12 @@ def load_real_inputs(processed: str | Path, date: str, city: str = "bucharest",
     notes.append(f"synthetic grid: {zones.transformer_id.nunique()} transformers over {len(cand)} candidate cells "
                  f"(top {N_CANDIDATES} of {len(cells_all)} by heuristic demand)")
 
+    names = name_map(_read(d / "osm_places.parquet"))
+    if not names:
+        notes.append("neighbourhood names: osm_places.parquet not found or empty; cells keep their H3 label")
     ops = OpsCase(hub_site=HUB_SITE, hub_cell=hub_cell,
                   transformer_id=zones.set_index("h3_id").transformer_id[hub_cell],
                   analogue_date=analogue, offset=offset, sessions=day)
-    return dict(site_hourly=sh, weather=wx, sessions=day, stations=stations, cells=cand, cells_all=cells_all,
+    return dict(site_hourly=sh, weather=wx, sessions=day, stations=stations, cells=cand, cells_all=cells_all, cell_names=names,
                 grid_zones=zones, prices=_prices(_read(d / "prices_opcom.parquet"), ts, notes),
                 pv_profile=_pv(_read(d / "pv_profile_bucharest.parquet"), ts), ops=ops, notes=notes)

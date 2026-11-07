@@ -93,6 +93,21 @@ sources:
     sha256: bfe5dd1fc1f4f9a4ed39420926dae3b4a93453380e86ed33fde17f1a572ec49d
     status: verified-full-source
 
+  - name: osm_places
+    description: >-
+      Neighbourhood / sector name per H3 cell (GRI-66): nearest named place=suburb|neighbourhood|quarter within 2.5 km
+      plus the containing Sector boundary. Side table (h3_id, neighbourhood, sector, name), not a contract table.
+    url: https://overpass-api.de/api/interpreter
+    licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    licence_status: cleared-redistributable-with-attribution   # GRI-54: ODbL, share-alike on the derived table
+    attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
+    fetcher: gridsight/data/fetch_osm_places.py
+    output: osm_places.parquet
+    retrieval_date: "2026-11-07"   # local run, Bucharest bbox from configs/default.yaml, H3 res 8; raw answers cached in data/raw/osm
+    row_count: 642   # 538 named (84%); all 127 cells within 6 rings of the centre are named
+    sha256: cab68ab680e0eacdaeeb5c0d824dade64ad50aab66c3f11169c078a9d37fe9b4
+    status: verified-full-source
+
   - id: acn_data_sessions
     ticket: GRI-10
     contract: sessions
@@ -228,9 +243,9 @@ sources:
     contract: stations
     module: gridsight/data/fetch_stations.py
     url: https://api.openchargemap.io/v3/poi
-    docs: https://openchargemap.org/site/develop/api (the reference page did not render in the retrieval session; the endpoint, the boundingbox order and the response field names come from community and third-party descriptions and must be checked on the live run)
+    docs: https://openchargemap.org/site/develop/api (endpoint /poi plus /referencedata for operator names; the boundingbox order and the response fields were checked on the live run of GRI-57)
     licence: >-
-      CC BY 4.0 for user-contributed data, per https://openchargemap.org/site/about/terms (read 2026-11-07). Attribution must be visible to the end user. Data from third-party providers is copyright the provider and is not covered by that licence.
+      CC BY 4.0 for user-contributed data, per https://openchargemap.org/site/about/terms (read 2026-11-07). Attribution must be visible to the end user. Data from third-party providers is copyright the provider and is not covered by that licence. The 95 Bucharest records come from three providers: Open Charge Map Contributors (77, CC BY 4.0), Voltrelli (16) and EV PLUG (2), both "CC0 by data sharing agreement" per the referencedata licence text.
     licence_status: cleared-redistributable-with-attribution   # GRI-54
     licence_check:   # GRI-54
       retrieved: "2026-11-07"
@@ -253,13 +268,22 @@ sources:
     auth: OPENCHARGEMAP_KEY environment variable, sent as the X-API-Key header; the source is skipped when it is unset
     fetcher: gridsight/data/fetch_stations.py
     output: stations.parquet (source column value openchargemap)
-    retrieval_date: pending   # filled by the data-fetch workflow run
-    row_count: pending
-    sha256: pending
-    status: pending-live-run
+    retrieval_date: "2026-11-07"   # GRI-57 live run, Bucharest bbox
+    row_count: 95   # OpenChargeMap rows in the Bucharest bbox; the merged stations.parquet has 192 rows (see osm_charging_stations)
+    sha256: 84620e503ab7583650817e8812e50a7656178ea677692e2b76825c66f070522a   # merged stations.parquet (OpenChargeMap + OSM)
+    status: verified
+    notes: |
+      GRI-57. Raw responses cached in data/raw/stations (bucharest_ocm.json, ocm_reference.json; gitignored). The
+      compact /poi answer carries OperatorID only, so operator names come from /referencedata (cached). 82 of the
+      95 records state PowerKW; 13 have none and get the 11 kW default (power_source default-per-connector).
+      De-duplication rule (merge_osm_into_ocm): an OSM charger within DEDUP_RADIUS_M = 30 m of an OpenChargeMap
+      one whose operator is compatible (either unknown or one name contains the other) is dropped as a duplicate;
+      OpenChargeMap wins and keeps source openchargemap. On real data 30 OSM rows lie within 30 m of an OCM row,
+      21 are duplicates by the rule, 9 are kept because the operator names differ. OCM power replaces the OSM value;
+      if OCM has none and the OSM duplicate states one, power_source is tagged-osm (0 cases in this run).
+      OSM rows that sit near each other (27 pairs within 30 m) are separate nodes and are not merged here.
     blocked_reason: >-
-      Needs OPENCHARGEMAP_KEY (human key, ticket GRI-9). Without it the source is skipped and the stations table is OSM only.
-      Provider terms: see licence_check (GRI-54).
+      None. Licence cleared with attribution in GRI-54 (see licence_check); the live run is done (GRI-57).
 
   - id: osm_charging_stations
     ticket: GRI-11
@@ -271,9 +295,9 @@ sources:
     attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
     fetcher: gridsight/data/fetch_stations.py
     output: stations.parquet (source column value openstreetmap)
-    retrieval_date: "2026-11-07"   # local run, Bucharest bbox, OpenChargeMap skipped (no key)
-    row_count: 118
-    sha256: b771cf0aca24a05744f1cc5104a1df75d5482dda841b163fdb4bea06603c2509   # GRI-56: rebuilt from the cached response, adds power_source
+    retrieval_date: "2026-11-07"   # Bucharest bbox
+    row_count: 97   # OSM rows left in the merged stations.parquet (118 parsed, 21 duplicates of OpenChargeMap dropped; the 192-row file also has 95 OpenChargeMap rows)
+    sha256: 84620e503ab7583650817e8812e50a7656178ea677692e2b76825c66f070522a   # GRI-57: merged stations.parquet, OpenChargeMap + OSM
     status: verified-full-source
     notes: |
       OSM power tags are often missing (84 of 118 Bucharest chargers state no power). GRI-56: an unknown power is

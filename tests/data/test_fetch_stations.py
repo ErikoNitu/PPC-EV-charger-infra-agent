@@ -19,13 +19,19 @@ def fake_ocm(params, key):
     return OCM
 
 
+def fake_reference(key):
+    assert key in ("test-key", "secret", "k")
+    return {"Operators": [{"ID": 7, "Title": "Fixture Operator"}]}
+
+
 def fake_overpass(query):
     assert "charging_station" in query and "44.4" in query
     return OSM
 
 
 def fetch_all(**kw):
-    return st.fetch("testville", BBOX, api_key="test-key", ocm_client=fake_ocm, overpass=fake_overpass, **kw)
+    return st.fetch("testville", BBOX, api_key="test-key", ocm_client=fake_ocm, overpass=fake_overpass,
+                    ocm_reference=fake_reference, **kw)
 
 
 def test_contract_and_ids():
@@ -83,7 +89,8 @@ def test_key_is_sent_in_header_not_url():
         seen["params"] = params
         return []
 
-    st.fetch("testville", BBOX, api_key="secret", ocm_client=ocm_url_capture, overpass=fake_overpass)
+    st.fetch("testville", BBOX, api_key="secret", ocm_client=ocm_url_capture, overpass=fake_overpass,
+             ocm_reference=fake_reference)
     assert "key" not in seen["params"] and "secret" not in json.dumps(seen["params"])
     assert seen["params"]["boundingbox"] == "(44.48,26.05),(44.4,26.15)"
 
@@ -91,7 +98,8 @@ def test_key_is_sent_in_header_not_url():
 def test_ocm_result_cap_fails_loudly(monkeypatch):
     monkeypatch.setattr(st, "OCM_MAX_RESULTS", 3)
     with pytest.raises(ValueError, match="truncated"):
-        st.fetch("c", BBOX, api_key="k", ocm_client=lambda p, k: OCM, overpass=fake_overpass)
+        st.fetch("c", BBOX, api_key="k", ocm_client=lambda p, k: OCM, overpass=fake_overpass,
+                 ocm_reference=fake_reference)
 
 
 def test_empty_answers_still_validate():
@@ -128,3 +136,52 @@ def test_cli_writes_parquet_without_key(tmp_path, monkeypatch):
     out = pd.read_parquet(tmp_path / "out" / st.OUT_NAME)
     assert list(out.columns) == st.COLUMNS
     assert set(out.source) == {"openstreetmap"}
+
+
+def _row(sid, lat, lon, kw, how, operator=None, source="openstreetmap"):
+    return {"station_id": sid, "city": "c", "lat": lat, "lon": lon, "max_power_kw": kw, "n_connectors": 1,
+            "operator": operator, "source": source, "power_source": how}
+
+
+def test_operator_names_resolve_from_reference_data():
+    pois = [{"ID": 9, "OperatorID": 7, "AddressInfo": {"Latitude": 44.44, "Longitude": 26.1},
+             "Connections": [{"PowerKW": 22}]}]
+    rows = st.parse_ocm(pois, "c", BBOX, st.operator_names(fake_reference("k")))
+    assert rows[0]["operator"] == "Fixture Operator"
+
+
+def test_reference_data_is_cached(tmp_path):
+    calls = []
+
+    def ref(key):
+        calls.append(key)
+        return fake_reference(key)
+
+    for _ in range(2):
+        st.fetch("c", BBOX, api_key="k", ocm_client=lambda p, k: OCM, overpass=fake_overpass,
+                 ocm_reference=ref, cache_dir=tmp_path)
+    assert len(calls) == 1
+
+
+def test_dedup_needs_distance_and_compatible_operator():
+    ocm = [_row("ocm:1", 44.4400, 26.1000, 50.0, "tagged", "Enel X", "openchargemap")]
+    near_same = _row("osm:a", 44.4401, 26.1001, 22.0, "tagged", "enel x")
+    near_unknown = _row("osm:b", 44.4401, 26.1001, 11.0, "default-per-connector")
+    near_other = _row("osm:c", 44.4401, 26.1001, 22.0, "tagged", "Electric Blue")
+    far_same = _row("osm:d", 44.4500, 26.1000, 22.0, "tagged", "Enel X")
+    _, kept, n = st.merge_osm_into_ocm([near_same, near_unknown, near_other, far_same], ocm)
+    assert n == 2
+    assert [r["station_id"] for r in kept] == ["osm:c", "osm:d"]
+
+
+def test_ocm_power_replaces_osm_and_osm_fills_unknown_ocm_power():
+    known = _row("ocm:1", 44.44, 26.10, 50.0, "tagged", None, "openchargemap")
+    unknown = _row("ocm:2", 44.45, 26.10, 11.0, "default-per-connector", None, "openchargemap")
+    osm_a = _row("osm:a", 44.44, 26.10, 7.0, "tagged", "Lidl")
+    osm_b = _row("osm:b", 44.45, 26.10, 22.0, "tagged", "Lidl")
+    ocm, kept, n = st.merge_osm_into_ocm([osm_a, osm_b], [known, unknown])
+    assert n == 2 and kept == []
+    by = {r["station_id"]: r for r in ocm}
+    assert (by["ocm:1"]["max_power_kw"], by["ocm:1"]["power_source"]) == (50.0, "tagged")
+    assert (by["ocm:2"]["max_power_kw"], by["ocm:2"]["power_source"]) == (22.0, "tagged-osm")
+    assert by["ocm:1"]["operator"] == "Lidl" and by["ocm:1"]["source"] == "openchargemap"

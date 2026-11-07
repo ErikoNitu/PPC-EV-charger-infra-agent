@@ -305,3 +305,24 @@ def test_severity_and_charger_labels():
     assert data.severity("grid_violation: x") == "warning"
     assert data.severity("transformer_overload_avoided: T") == "info"
     assert charger_label("PALO ALTO CA / BRYANT #4#p1") == "Bryant #4 · port 1"
+
+
+def test_cell_name_uses_osm_name_with_h3_fallback():
+    from app.views import cell_label, cell_name, cell_sub
+
+    assert cell_name(C1) == cell_label(C1) == f"Cell {C1[4:10]}" and cell_sub(C1) == ""
+    assert cell_name(C1, {C1: "Titan, Sector 3"}) == "Titan, Sector 3"
+    assert cell_sub(C1, {C1: "Titan, Sector 3"}) == cell_label(C1)
+    assert cell_name(C2, {C1: "Titan, Sector 3"}) == cell_label(C2)      # unnamed cell falls back
+    assert cell_name(C1, {C1: None}) == cell_label(C1)
+
+
+def test_app_shows_neighbourhood_name_with_h3_secondary(sa, tmp_path, monkeypatch):
+    out = tmp_path / "outs"
+    out.mkdir()
+    pd.DataFrame({"h3_id": [C1], "name": ["Titan, Sector 3"]}).to_csv(out / "cell_names.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _run()
+    assert not at.exception
+    labels = [o for s in at.selectbox for o in s.options]
+    assert any("Titan, Sector 3" in o for o in labels)
