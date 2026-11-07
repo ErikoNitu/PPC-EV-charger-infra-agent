@@ -1,1 +1,10 @@
-sources: []
+sources:
+  - name: osm_poi_roads
+    description: OpenStreetMap POIs and roads aggregated per H3 cell (D5, GRI-12)
+    url: https://overpass-api.de/api/interpreter
+    licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    fetcher: gridsight/data/fetch_osm_poi_roads.py
+    output: osm_poi_roads.parquet
+    retrieval_date: pending   # filled by the data-fetch workflow run
+    row_count: pending
+    sha256: pending

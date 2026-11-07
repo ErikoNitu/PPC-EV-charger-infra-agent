@@ -2,7 +2,7 @@
 name = "gridsight"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower"]
+dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
