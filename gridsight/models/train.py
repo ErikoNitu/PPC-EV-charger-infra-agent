@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from gridsight.contracts.config import load_config
+from gridsight.features.model_a import CALENDAR_OF
 from gridsight.models.baselines import HourOfWeekMean, SeasonalNaive
 from gridsight.models.datasets import load_data
 from gridsight.models.evaluation import evaluate, to_markdown
@@ -31,7 +32,7 @@ def _ts(s: str) -> pd.Timestamp:
 def tune(sh, wx, splits, seed, grid=GRID, features: str = "base") -> tuple[dict, pd.DataFrame]:
     """Pick params by mean validation pinball loss (models fit on train rows only)."""
     best, best_score, table = None, np.inf, []
-    frame = LGBMQuantile.training_frame(sh, wx, _ts(splits["val"][0]), features == "calendar")
+    frame = LGBMQuantile.training_frame(sh, wx, _ts(splits["val"][0]), CALENDAR_OF[features])
     for vals in itertools.product(*grid.values()):
         params = dict(zip(grid, vals))
         m = LGBMQuantile(params, seed=seed, features=features)
