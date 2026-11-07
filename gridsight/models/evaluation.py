@@ -69,12 +69,13 @@ def main() -> None:
     cfg = load_config()
     splits, seed = cfg["splits"], cfg["seeds"]["global"]
     out = Path(a.out)
-    params = json.loads((out / "best_params.json").read_text())["params"]  # chosen on val by `make train`
+    saved = json.loads((out / "best_params.json").read_text())  # chosen on val by `make train`
+    params, features = saved["params"], saved.get("features", "base")
     d = load_data(a.source, splits, seed)
     sh, wx = d["site_hourly"], d["weather"]
     test_start = pd.Timestamp(splits["test"][0], tz="UTC")
     # final model: train + val only (no test rows); baselines see the same history
-    final = LGBMQuantile(params, seed=seed)
+    final = LGBMQuantile(params, seed=seed, features=features)
     final.fit(sh, wx, train_end=test_start)
     final.update_history(sh, wx)  # rolling forecasts use observed history before each issue time
     base = {"seasonal_naive": SeasonalNaive(), "hour_of_week_mean": HourOfWeekMean()}
@@ -83,7 +84,7 @@ def main() -> None:
     models = {**base, "lgbm_quantile": final}
     res = evaluate(models, sh, splits, "test")
     res.to_csv(out / "test_metrics.csv")
-    text = f"source={a.source} (metrics on {'SYNTHETIC' if a.source == 'synthetic' else 'real'} data)\n\n" + to_markdown(res)
+    text = f"source={a.source} (metrics on {'SYNTHETIC' if a.source.startswith('synthetic') else 'real'} data)\n\n" + to_markdown(res)
     (out / "test_metrics.md").write_text(text)
     print(text)
 

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from gridsight.contracts.schemas import validate
-from gridsight.features.model_a import FEATURE_COLUMNS, build_features, build_training_frame
+from gridsight.features.model_a import FEATURE_SETS, build_features, build_training_frame
 
 QUANTILES = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
 DEFAULT_PARAMS = dict(n_estimators=300, learning_rate=0.05, num_leaves=15, min_child_samples=20,
@@ -20,7 +20,10 @@ WARMUP_H = 168  # history needed before the first usable training hour (lag_168h
 class LGBMQuantile:
     description = "LightGBM quantile regression on lag/calendar/weather features."
 
-    def __init__(self, params: dict | None = None, seed: int = 42, version: str = "lgbm_quantile_v1") -> None:
+    def __init__(self, params: dict | None = None, seed: int = 42, version: str = "lgbm_quantile_v1",
+                 features: str = "base") -> None:
+        self.features = FEATURE_SETS[features]
+        self.calendar = features == "calendar"
         self.params = {**DEFAULT_PARAMS, **(params or {})}
         self.seed = seed
         self.version = version
@@ -30,12 +33,12 @@ class LGBMQuantile:
 
     @staticmethod
     def training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None,
-                       train_end: pd.Timestamp | None = None) -> pd.DataFrame:
+                       train_end: pd.Timestamp | None = None, calendar: bool = False) -> pd.DataFrame:
         """Features + target for daily issue times using rows with ts < train_end (reusable across fits)."""
         sh = site_hourly if train_end is None else site_hourly[site_hourly.ts < pd.Timestamp(train_end)]
         first = (sh.ts.min() + pd.Timedelta(hours=WARMUP_H)).ceil("D")
         days = pd.date_range(first, sh.ts.max().floor("D") - pd.Timedelta(hours=23), freq="D")
-        return build_training_frame(sh, weather, days, 24).dropna(subset=["y"])
+        return build_training_frame(sh, weather, days, 24, calendar).dropna(subset=["y"])
 
     def fit(self, site_hourly: pd.DataFrame, weather: pd.DataFrame | None = None,
             train_end: pd.Timestamp | None = None, frame: pd.DataFrame | None = None) -> None:
@@ -44,8 +47,8 @@ class LGBMQuantile:
         sh = site_hourly if train_end is None else site_hourly[site_hourly.ts < pd.Timestamp(train_end)]
         self._hist, self._weather = sh, weather
         if frame is None:
-            frame = self.training_frame(site_hourly, weather, train_end)
-        ds = lgb.Dataset(frame[FEATURE_COLUMNS], frame["y"], free_raw_data=False)
+            frame = self.training_frame(site_hourly, weather, train_end, self.calendar)
+        ds = lgb.Dataset(frame[self.features], frame["y"], free_raw_data=False)
         p = dict(self.params)
         rounds = p.pop("n_estimators")
         for name, alpha in QUANTILES.items():
@@ -63,8 +66,8 @@ class LGBMQuantile:
     def predict(self, site_ids: list[str], start: pd.Timestamp, horizon_h: int = 24) -> pd.DataFrame:
         if not self.models or self._hist is None:
             raise RuntimeError("fit() first")
-        f = build_features(self._hist, self._weather, site_ids, pd.Timestamp(start), horizon_h)
-        X = f[FEATURE_COLUMNS]
+        f = build_features(self._hist, self._weather, site_ids, pd.Timestamp(start), horizon_h, self.calendar)
+        X = f[self.features]
         q = np.sort(np.column_stack([self.models[n].predict(X) for n in QUANTILES]), axis=1)
         q = np.clip(q, 0, None)
         out = pd.DataFrame({"entity_id": f.entity_id, "ts": f.ts, "p10": q[:, 0], "p50": q[:, 1], "p90": q[:, 2],
@@ -73,7 +76,7 @@ class LGBMQuantile:
 
     def explain(self, forecast: pd.DataFrame) -> pd.DataFrame:
         imp = self.models["p50"].feature_importance("gain")
-        top = FEATURE_COLUMNS[int(np.argmax(imp))]
+        top = self.features[int(np.argmax(imp))]
         return pd.DataFrame({"entity_id": forecast.entity_id, "ts": forecast.ts,
                              "driver": self.version, "detail": f"{self.description} Top feature: {top}."})
 

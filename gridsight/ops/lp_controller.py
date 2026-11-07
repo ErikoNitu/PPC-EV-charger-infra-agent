@@ -86,18 +86,41 @@ def plan_step(remaining: np.ndarray, avail_h: np.ndarray, own_kw: np.ndarray, pr
 def simulate_hub_lp(sessions: pd.DataFrame, hub_id: str, grid: PandapowerGrid, transformer_id: str,
                     prices: pd.DataFrame, p90_reserve_kw: pd.DataFrame | None = None,
                     horizon_steps: int = 32, headroom_margin: float = 0.95, charger_max_kw: float | dict[str, float] = DEFAULT_CHARGER_KW,
-                    return_delivered: bool = False):
+                    return_delivered: bool = False, battery=None, return_battery: bool = False):
     """Replay one hub under the receding-horizon LP controller; return a `schedule` DataFrame.
 
     prices: contract `prices` (ts, eur_per_mwh). p90_reserve_kw: optional (ts, p90_kw) hourly P90 of
     demand not yet visible to the controller; subtracted from headroom for future steps only.
     headroom_margin scales headroom: the grid check's linear headroom estimate is slightly optimistic near
     the limit (see PandapowerGrid.check). With return_delivered=True returns (schedule, delivered kWh per session_id as a Series).
+
+    battery: optional `gridsight.ops.battery.BatteryConfig` (None = no battery, results identical to before).
+    The `schedule` contract has no battery column, so it still holds EV charging power only. With
+    return_battery=True the battery frame is appended to the returned tuple: columns `ts`, `charge_kw`,
+    `discharge_kw`, `soc_kwh` (end of step), `grid_import_kw` (EV + charge - discharge; the transformer cap applies
+    to this). Without a battery that frame is empty with the same columns.
     """
+    out = _simulate(sessions, hub_id, grid, transformer_id, prices, p90_reserve_kw, horizon_steps, headroom_margin,
+                    charger_max_kw, battery)
+    sch, remaining_demand, bat = out
+    res = [sch]
+    if return_delivered:
+        res.append(remaining_demand)
+    if return_battery:
+        res.append(bat)
+    return res[0] if len(res) == 1 else tuple(res)
+
+
+BATTERY_COLUMNS = ["ts", "charge_kw", "discharge_kw", "soc_kwh", "grid_import_kw"]
+
+
+def _simulate(sessions, hub_id, grid, transformer_id, prices, p90_reserve_kw, horizon_steps, headroom_margin,
+              charger_max_kw, battery):
+    from gridsight.ops.battery import plan_step_battery
+
     s = sessions[sessions.site_id == hub_id].reset_index(drop=True)
     if s.empty:
-        sch = _empty_schedule()
-        return (sch, pd.Series(dtype=float)) if return_delivered else sch
+        return _empty_schedule(), pd.Series(dtype=float), pd.DataFrame(columns=BATTERY_COLUMNS)
     step = pd.Timedelta(minutes=STEP_MIN)
     t0 = s.connect_ts.min().floor(f"{STEP_MIN}min")
     t1 = s.disconnect_ts.max()
@@ -119,29 +142,42 @@ def simulate_hub_lp(sessions: pd.DataFrame, hub_id: str, grid: PandapowerGrid, t
     disc = s.disconnect_ts.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy()
     one_h = np.timedelta64(1, "h")
     rows = []
+    bat_rows = []
+    soc = battery.soc0_kwh if battery is not None else 0.0
     for j, t in enumerate(pd.date_range(t0, t1, freq=step)):
         tn = t.tz_convert("UTC").tz_localize(None).to_datetime64()
         te = tn + np.timedelta64(STEP_MIN, "m")
         vis = np.where((conn < te) & (disc > tn) & (remaining > 1e-9))[0]
-        if vis.size == 0:
-            continue
         starts = tn + np.arange(horizon_steps) * np.timedelta64(STEP_MIN, "m")
         ends = starts + np.timedelta64(STEP_MIN, "m")
         avail = (np.minimum(disc[vis][:, None], ends[None, :])
                  - np.maximum(conn[vis][:, None], starts[None, :])) / one_h
         avail = np.maximum(avail, 0.0)
-        live = avail[:, 0] > 0  # skips zero-length sessions (never chargeable)
-        if not live.any():
+        live = avail[:, 0] > 0 if vis.size else np.zeros(0, bool)  # skips zero-length sessions (never chargeable)
+        if not live.any() and battery is None:
             continue
         vis, avail = vis[live], avail[live]
         cap = headroom[j:j + horizon_steps] - np.r_[0.0, reserve[j + 1:j + horizon_steps]]
-        power, _ = plan_step(remaining[vis], avail, own[vis], price_kwh[j:j + horizon_steps], cap)
+        if battery is None:
+            power, _ = plan_step(remaining[vis], avail, own[vis], price_kwh[j:j + horizon_steps], cap)
+            c0 = d0 = 0.0
+        else:
+            power, _, ch, dis, _ = plan_step_battery(remaining[vis], avail, own[vis], price_kwh[j:j + horizon_steps],
+                                                     cap, battery, soc)
+            c0, d0 = float(ch[0]), float(dis[0])
+            soc = soc + battery.eta * c0 * STEP_H - d0 * STEP_H / battery.eta
+            soc = min(max(soc, battery.soc_min_kwh), battery.capacity_kwh)  # absorbs solver tolerance
+        if vis.size == 0:
+            bat_rows.append((t, c0, d0, soc, c0 - d0))
+            continue
         p0 = power[:, 0]
         served = p0 * avail[:, 0]
         limit = np.minimum(own[vis], remaining[vis] / avail[:, 0])
-        at_cap = p0.sum() >= max(cap[0], 0.0) - 1e-6
+        at_cap = p0.sum() + c0 - d0 >= max(cap[0], 0.0) - 1e-6
         unserved_dep = (disc[vis] <= te) & (remaining[vis] - served > 1e-6)
         remaining[vis] = np.maximum(remaining[vis] - served, 0.0)
+        if battery is not None:
+            bat_rows.append((t, c0, d0, soc, served.sum() / STEP_H + c0 - d0))
         for k, i in enumerate(vis):
             if p0[k] <= _TOL:
                 continue
@@ -161,6 +197,7 @@ def simulate_hub_lp(sessions: pd.DataFrame, hub_id: str, grid: PandapowerGrid, t
         g["ts"] = pd.to_datetime(g["ts"], utc=True)
         sch = validate("schedule", g[["hub_id", "charger_id", "ts", "power_kw", "binding_constraint"]]
                        .sort_values(["ts", "charger_id"]).reset_index(drop=True))
-    if return_delivered:
-        return sch, pd.Series(demand - remaining, index=s.session_id, name="kwh_delivered")
-    return sch
+    bat = pd.DataFrame(bat_rows, columns=BATTERY_COLUMNS)
+    if not bat.empty:
+        bat["ts"] = pd.to_datetime(bat["ts"], utc=True)
+    return sch, pd.Series(demand - remaining, index=s.session_id, name="kwh_delivered"), bat

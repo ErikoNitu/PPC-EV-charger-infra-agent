@@ -8,6 +8,7 @@ import pandas as pd
 
 from gridsight.grid.network import PandapowerGrid
 from gridsight.ops import kpis
+from gridsight.ops.battery import BatteryConfig
 from gridsight.ops.lp_controller import headroom_series, simulate_hub_lp
 from gridsight.ops.simulator import STEP_H, simulate_hub
 from gridsight.synthetic.generate import generate
@@ -64,6 +65,37 @@ def kpi_row(name: str, sessions: pd.DataFrame, schedule: pd.DataFrame, delivered
             "voltage_violation_hours": kpis.voltage_violation_hours(chk, STEP_H)}
 
 
+def grid_import_schedule(hub_id: str, battery_frame: pd.DataFrame) -> pd.DataFrame:
+    """Schedule-shaped hub grid import (EV + battery charge - discharge) for KPIs and the grid check."""
+    return pd.DataFrame({"hub_id": hub_id, "charger_id": "grid_import", "ts": battery_frame.ts,
+                         "power_kw": battery_frame.grid_import_kw.clip(lower=0.0),
+                         "binding_constraint": "none"})
+
+
+def compare_battery(seed: int = 42, days: int = 3, rated_kva: float = RATED_KVA,
+                    battery: BatteryConfig | None = None) -> pd.DataFrame:
+    """LP controller with and without a battery on the synthetic hub (KPIs on hub grid import)."""
+    battery = battery or BatteryConfig()
+    sessions, grid, prices, pv, reserve = build_case(seed, days, rated_kva=rated_kva)
+    rows = []
+    sch, delivered = simulate_hub_lp(sessions, HUB, grid, TRANSFORMER, prices, p90_reserve_kw=reserve,
+                                     return_delivered=True)
+    rows.append(kpi_row("lp_p90_no_battery", sessions, sch, delivered, grid, prices, pv))
+    sch, delivered, bat = simulate_hub_lp(sessions, HUB, grid, TRANSFORMER, prices, p90_reserve_kw=reserve,
+                                          return_delivered=True, battery=battery, return_battery=True)
+    imp = grid_import_schedule(HUB, bat)
+    row = kpi_row("lp_p90_battery", sessions, imp, delivered, grid, prices, pv)
+    row["battery_throughput_kwh"] = float((bat.charge_kw + bat.discharge_kw).sum() * STEP_H)
+    # The battery starts part full: credit/charge the change in stored energy at the mean price so the
+    # cost is not flattered by draining the initial charge.
+    d_soc = float(bat.soc_kwh.iloc[-1] - battery.soc0_kwh)
+    mean_price = float(prices.eur_per_mwh.mean()) / 1000.0
+    row["battery_soc_change_kwh"] = d_soc
+    row["energy_cost_soc_adjusted_eur"] = row["energy_cost_eur"] - d_soc * mean_price * battery.eta
+    rows.append(row)
+    return pd.DataFrame(rows).set_index("controller")
+
+
 def compare(seed: int = 42, days: int = 3, rated_kva: float = RATED_KVA) -> pd.DataFrame:
     sessions, grid, prices, pv, reserve = build_case(seed, days, rated_kva=rated_kva)
     ts = pd.date_range(sessions.connect_ts.min().floor("15min"), sessions.disconnect_ts.max(), freq="15min")
@@ -91,3 +123,5 @@ def to_markdown(df: pd.DataFrame) -> str:
 
 if __name__ == "__main__":
     print(to_markdown(compare()))
+    print()
+    print(to_markdown(compare_battery()))

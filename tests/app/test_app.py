@@ -10,6 +10,8 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from app import data  # noqa: E402
+from app.demo_outputs import write_all  # noqa: E402
+from gridsight.run import run  # noqa: E402
 
 COMP = {"financial": 0.8, "demand": 0.5, "grid": 0.6, "access": 0.9, "competition": 1.0}
 W = {"financial": 0.4, "demand": 0.25, "grid": 0.2, "access": 0.1, "competition": 0.05}
@@ -25,6 +27,12 @@ def _row(h3_id, ctype, score, npv, payback, feasible, note=""):
         b["note"] = note
     return dict(h3_id=h3_id, charger_type=ctype, score=score, score_breakdown=json.dumps(b), npv_eur=npv,
                 payback_years=payback, feasible=feasible, confidence=0.8)
+
+
+@pytest.fixture(autouse=True)
+def _no_pipeline_outputs(tmp_path, monkeypatch):
+    """Point the ops/log views at an empty directory unless a test provides outputs."""
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(tmp_path / "no_outputs"))
 
 
 @pytest.fixture
@@ -75,7 +83,7 @@ def test_best_per_cell_and_colors(sa):
 def test_app_renders_map_and_investment(sa):
     at = _run()
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["Map", "Investment"]
+    assert [t.label for t in at.tabs] == ["Map", "Investment", "Operations", "Agent log"]
     m = _metrics(at)
     assert m["Score"] == "90.0" and m["Payback"] == "2.0 y" and m["Feasible (grid)"] == "yes"
     at.radio(key="ctype").set_value("DC50").run()
@@ -102,3 +110,120 @@ def test_app_missing_file_shows_message(monkeypatch, tmp_path):
     at = _run()
     assert not at.exception
     assert at.error and "make app" in at.error[0].value
+
+
+SCHEDULE = """hub_id,charger_id,ts,power_kw,binding_constraint
+hub0,c0,2025-06-12 00:00:00+00:00,0.0,none
+hub0,c0,2025-06-12 01:00:00+00:00,22.0,transformer
+hub0,c0,2025-06-12 02:00:00+00:00,22.0,transformer
+hub0,c1,2025-06-12 01:00:00+00:00,11.0,departure
+"""
+GRID = """transformer_id,ts,loading_pct,min_voltage_pu,max_voltage_pu,headroom_kw,overload,voltage_violation
+T0,2025-06-12 00:00:00+00:00,40.0,0.99,0.99,120.0,False,False
+T0,2025-06-12 01:00:00+00:00,104.0,0.97,0.97,-4.0,True,False
+T1,2025-06-12 01:00:00+00:00,60.0,0.98,0.98,80.0,False,True
+"""
+
+
+def _frames(at):
+    return [d.value for d in at.dataframe]
+
+
+@pytest.fixture
+def ops_dir(tmp_path, monkeypatch):
+    d = tmp_path / "ops"
+    d.mkdir()
+    (d / "schedule.csv").write_text(SCHEDULE)
+    (d / "grid_check_result.csv").write_text(GRID)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(d))
+    return d
+
+
+@pytest.fixture
+def log_dir(tmp_path, monkeypatch):
+    d = tmp_path / "log"
+    run("bucharest", "2025-06-12", d)  # real pipeline on synthetic data: decision log + review queue
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(d))
+    return d
+
+
+def test_operations_renders_schedule_grid_and_constraints(sa, ops_dir):
+    at = _run()
+    assert not at.exception
+    m = _metrics(at)
+    assert m["Schedule steps"] == "4" and m["Chargers"] == "2" and m["Peak commanded power"] == "22.0 kW"
+    frames = _frames(at)
+    bc = next(f for f in frames if "binding_constraint" in f.columns and "steps" in f.columns)
+    assert dict(zip(bc.binding_constraint, bc.steps)) == {"transformer": 2, "none": 1, "departure": 1}
+    per = next(f for f in frames if "peak_loading_pct" in f.columns)
+    assert per.set_index("transformer_id").loc["T0", "overload_steps"] == 1
+    assert any("Overload in at least one step" in e.value for e in at.error)
+    assert any("Voltage violation" in e.value for e in at.error)
+
+
+def test_operations_missing_files_shows_message(sa):
+    at = _run()
+    assert not at.exception
+    msgs = [i.value for i in at.info]
+    assert any("schedule.csv" in m and "make app" in m for m in msgs)
+    assert any("grid_check_result.csv" in m for m in msgs)
+
+
+def test_operations_contract_violation_is_an_error_not_a_crash(sa, ops_dir):
+    (ops_dir / "schedule.csv").write_text(SCHEDULE.replace("power_kw", "kw"))
+    at = _run()
+    assert not at.exception
+    assert any("Could not load" in e.value for e in at.error)
+
+
+def test_agent_log_shows_decisions_and_review_queue(sa, log_dir):
+    at = _run()
+    assert not at.exception
+    m = _metrics(at)
+    # Decisions = schedule decisions (3) + one `site` decision per portfolio pick (GRI-32).
+    recs = json.loads((log_dir / "decision_log.json").read_text())
+    assert m["Review queue"] == "3" and m["Decisions"] == str(len(recs)) and len(recs) > 3
+    assert sum(r["type"] == "schedule" for r in recs) == 3
+    queue = next(f for f in _frames(at) if "reasons" in f.columns)
+    assert len(queue) == 3
+    assert set(queue.reasons) == {"fallback forecast used"}
+    assert queue.action.str.contains("stub schedule").all()
+    sel = at.selectbox(key="explain_id")
+    # The explain selector lists every decision record, not only the review queue.
+    assert set(sel.options) == {r["decision_id"] for r in recs}
+    at.selectbox(key="explain_id").set_value("d0001").run()
+    assert not at.exception
+
+
+def test_agent_log_missing_files_shows_message(sa):
+    at = _run()
+    assert not at.exception
+    assert any("decision_log.json" in i.value and "make app" in i.value for i in at.info)
+
+
+def test_agent_log_empty_queue_is_reported(sa, tmp_path, monkeypatch):
+    d = tmp_path / "empty_queue"
+    d.mkdir()
+    (d / "decision_log.json").write_text("[]")
+    (d / "review_queue.json").write_text("[]")
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(d))
+    at = _run()
+    assert not at.exception
+    assert any("review queue is empty" in s.value for s in at.success)
+    assert any("no records" in i.value for i in at.info)
+
+
+def test_demo_outputs_cover_ops_and_log_views(tmp_path, monkeypatch):
+    site = tmp_path / "outputs" / "site_assessment.parquet"
+    names = write_all(site, n_cells=2)  # small synthetic set keeps the test quick
+    assert {"site_assessment.parquet", "schedule.csv", "grid_check_result.csv", "decision_log.json",
+            "review_queue.json"} <= set(names)
+    out = site.parent
+    assert len(data.load_schedule(out)) == 24
+    assert len(data.load_grid_check(out)) > 0
+    assert len(data.load_decision_log(out)) > 0
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    monkeypatch.setenv("GRIDSIGHT_SITE_ASSESSMENT", str(site))
+    at = _run()
+    assert not at.exception
+    assert not at.error

@@ -8,13 +8,38 @@ from pathlib import Path
 import h3
 import pandas as pd
 
-from gridsight.contracts.schemas import validate
+from gridsight.contracts.schemas import CONTRACTS, validate
 
 DEFAULT_PATH = Path("outputs/site_assessment.parquet")
+DEFAULT_OUTPUT_DIR = Path("outputs")
+REVIEW_KEYS = {"decision_id", "entity_id", "reasons", "confidence"}
 
 
 def site_assessment_path() -> Path:
     return Path(os.environ.get("GRIDSIGHT_SITE_ASSESSMENT", DEFAULT_PATH))
+
+
+def output_dir() -> Path:
+    """Directory holding the pipeline outputs of `gridsight.run` (schedule, decision log, ...)."""
+    return Path(os.environ.get("GRIDSIGHT_OUTPUT_DIR", DEFAULT_OUTPUT_DIR))
+
+
+def _missing(p: Path) -> FileNotFoundError:
+    return FileNotFoundError(f"{p} not found. Run `make app` (creates synthetic demo output) "
+                             "or point GRIDSIGHT_OUTPUT_DIR at a pipeline output directory.")
+
+
+def latest_mtime(directory: str | Path, names: tuple[str, ...]) -> float:
+    """Newest modification time among the named files that exist (cache key for the UI); 0 if none."""
+    base = Path(directory)
+    times = [(base / n).stat().st_mtime for n in names if (base / n).exists()]
+    return max(times, default=0.0)
+
+
+def _read_table(p: Path) -> pd.DataFrame:
+    if not p.exists():
+        raise _missing(p)
+    return pd.read_csv(p) if p.suffix == ".csv" else pd.read_parquet(p)
 
 
 def load_site_assessment(path: str | Path | None = None) -> pd.DataFrame:
@@ -26,6 +51,71 @@ def load_site_assessment(path: str | Path | None = None) -> pd.DataFrame:
     df = pd.read_csv(p) if p.suffix == ".csv" else pd.read_parquet(p)
     validate("site_assessment", df)
     return df
+
+
+def load_schedule(directory: str | Path | None = None) -> pd.DataFrame:
+    """`schedule.csv` written by `gridsight.run`, validated against the `schedule` contract."""
+    p = Path(directory or output_dir()) / "schedule.csv"
+    df = _read_table(p)
+    if df.empty:
+        return df
+    df["ts"] = pd.to_datetime(df.ts, utc=True)
+    validate("schedule", df)
+    return df
+
+
+def load_grid_check(directory: str | Path | None = None) -> pd.DataFrame:
+    """`grid_check_result` table (.csv or .parquet) in the output directory, validated against its contract."""
+    base = Path(directory or output_dir())
+    p = base / "grid_check_result.parquet"
+    if not p.exists():
+        p = base / "grid_check_result.csv"
+    df = _read_table(p)
+    if df.empty:
+        return df
+    df["ts"] = pd.to_datetime(df.ts, utc=True)
+    validate("grid_check_result", df)
+    return df
+
+
+def load_decision_log(directory: str | Path | None = None) -> pd.DataFrame:
+    """`decision_log.json` (records) written by `gridsight.run`, validated against `decision_record`."""
+    p = Path(directory or output_dir()) / "decision_log.json"
+    if not p.exists():
+        raise _missing(p)
+    records = json.loads(p.read_text())
+    if not records:
+        return pd.DataFrame(columns=list(CONTRACTS["decision_record"][0]))
+    df = pd.DataFrame(records)
+    df["ts"] = pd.to_datetime(df.ts, utc=True)
+    for col in ("decision_id", "type", "action", "input_refs", "forecast_refs", "binding_constraint",
+                "status", "explanation"):
+        df[col] = df[col].astype(str)
+    validate("decision_record", df)
+    return df
+
+
+def load_review_queue(directory: str | Path | None = None) -> pd.DataFrame:
+    """`review_queue.json` (list of entries) written by `gridsight.run`. Entries point at a decision_id."""
+    p = Path(directory or output_dir()) / "review_queue.json"
+    if not p.exists():
+        raise _missing(p)
+    entries = json.loads(p.read_text())
+    if not entries:
+        return pd.DataFrame(columns=sorted(REVIEW_KEYS))
+    df = pd.DataFrame(entries)
+    missing = REVIEW_KEYS - set(df.columns)
+    if missing:
+        raise ValueError(f"{p}: review entries lack {sorted(missing)}")
+    return df
+
+
+def parse_json(raw: str):
+    """Decode a JSON-text field (explanation, input_refs, ...); non-JSON text is shown as it is."""
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {"raw": raw}
 
 
 def breakdown(raw: str) -> dict:
