@@ -69,7 +69,6 @@ sources:
       code and the terms could not be verified against the official ENTSO-E guide. The code skips cleanly when
       the token is absent.
     verified_sample: null
-sources:
   - name: osm_poi_roads
     description: OpenStreetMap POIs and roads aggregated per H3 cell (D5, GRI-12)
     url: https://overpass-api.de/api/interpreter
@@ -79,4 +78,27 @@ sources:
     retrieval_date: pending   # filled by the data-fetch workflow run
     row_count: pending
     sha256: pending
+
+  - id: acn_data_sessions
+    ticket: GRI-10
+    contract: sessions
+    module: gridsight/data/fetch_acn_data.py
+    url: https://ev.caltech.edu/api/v1/sessions/{site_id}   # site_id in caltech, jpl, office001
+    docs: https://ev.caltech.edu/dataset
+    licence: >-
+      Not stated on the dataset page (no formal terms found). The page asks users to cite the ACN-Data paper
+      when used in published work. Human decision needed before any redistribution.
+    retrieved: "2026-11-07"
+    status: data-blocked
+    blocked_reason: >-
+      1) ACN_DATA_TOKEN is not set (human key, ticket GRI-9); the API requires a registered token.
+      2) Licence not stated; the redistribution terms need a human decision.
+      3) The list key of the JSON response is not documented; the parser takes the first list-valued key.
+      The code skips cleanly when the token is absent and writes no output.
+    verified_sample: null
+    notes: >-
+      Endpoints, token handling (token as Basic-auth username, blank password), the session field names and
+      25-per-page paging are from the documentation page. kWhRequested and requestedDeparture are read from
+      userInputs; the docs summary did not list them there, so they are nullable and unverified against a live response.
+      City for office001 is unknown.
 
