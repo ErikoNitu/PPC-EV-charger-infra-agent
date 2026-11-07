@@ -66,6 +66,12 @@ def simulate_hub(sessions: pd.DataFrame, hub_id: str, controller: str | Controll
     Power is constant within a step; a partial first/last step reports the step-average power.
     binding_constraint per row: `transformer` if the hub cap reduced a session below its own
     limit, else `departure` if the session leaves with energy still unserved, else `none`.
+
+    Zero-duration sessions (disconnect_ts == connect_ts) have no time window to charge in, so
+    they cannot be served. Their kwh_delivered is not silently dropped: each such session with
+    energy > 0 gets one zero-power row at the 15-minute step of its connect_ts, with
+    binding_constraint `departure` (energy left unserved). The schedule contract has no
+    unserved-energy column, so the kWh amount itself is only available from the sessions.
     """
     ctrl = CONTROLLERS[controller] if isinstance(controller, str) else controller
     s = sessions[sessions.site_id == hub_id].reset_index(drop=True)
@@ -80,12 +86,13 @@ def simulate_hub(sessions: pd.DataFrame, hub_id: str, controller: str | Controll
         own = np.full(len(s), float(charger_max_kw))
     conn = s.connect_ts.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy()
     disc = s.disconnect_ts.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy()
+    instant = disc <= conn  # zero-duration sessions: no time window, never active
     prio = {"none": 0, "departure": 1, "transformer": 2}
     rows = []
     for t in pd.date_range(t0, t1, freq=step):
         tn = t.tz_convert("UTC").tz_localize(None).to_datetime64()
         te = tn + np.timedelta64(STEP_MIN, "m")
-        active = np.where((conn < te) & (disc > tn) & (remaining > 1e-9))[0]
+        active = np.where((conn < te) & (disc > tn) & (remaining > 1e-9) & ~instant)[0]
         if active.size == 0:
             continue
         avail_h = (np.minimum(disc[active], te) - np.maximum(conn[active], tn)) / np.timedelta64(1, "h")
@@ -99,6 +106,10 @@ def simulate_hub(sessions: pd.DataFrame, hub_id: str, controller: str | Controll
                 continue
             label = "transformer" if p[k] < limits[k] - 1e-9 else ("departure" if unserved[k] else "none")
             rows.append((s.station_id[i], t, float(served[k] / STEP_H), prio[label]))
+    # Zero-duration sessions with energy: report the demand as unserved at the connect step.
+    for i in np.where(instant & (s.kwh_delivered.to_numpy(dtype=float) > 1e-9))[0]:
+        t = s.connect_ts.iloc[i].floor(f"{STEP_MIN}min")  # same tz as the loop's step stamps
+        rows.append((s.station_id[i], t, 0.0, prio["departure"]))
     if not rows:
         return _empty_schedule()
     df = pd.DataFrame(rows, columns=["charger_id", "ts", "power_kw", "_p"])
