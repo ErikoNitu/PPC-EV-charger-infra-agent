@@ -30,9 +30,11 @@ def _df(rows):
 
 
 def test_budget_binds_and_ilp_beats_greedy():
-    # Greedy takes the top score (DC50, 25k) and cannot afford a second site; ILP picks the two AC22.
+    # Greedy takes the top score (DC50) and cannot afford a second site; ILP picks the two AC22.
     df = _df([_row(ORIGIN, "DC50", 90, 100_000), _row(FAR1, "AC22", 80, 60_000), _row(FAR2, "AC22", 70, 60_000)])
-    budget = 26_000.0   # DC50 alone (25k) or the two AC22 (5k)
+    dc50, ac22 = TYPES["DC50"]["capex_eur"], TYPES["AC22"]["capex_eur"]
+    budget = dc50 + 0.5 * ac22   # DC50 alone fits, DC50 plus any AC22 does not, two AC22 fit
+    assert 2 * ac22 <= budget
     g, i = greedy_select(df, budget, 3), ilp_select(df, budget, 3)
     assert g.npv_eur.sum() == 100_000 and i.npv_eur.sum() == 120_000
     cmp = compare(df, budget, 3).set_index("method")
