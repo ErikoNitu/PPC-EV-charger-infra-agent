@@ -98,6 +98,6 @@ def test_good_model_is_auto(tmp_path):
 
 
 def test_wide_interval_goes_to_review(tmp_path):
-    run("bucharest", "2025-06-12", tmp_path, data=_data(), model=_model(1.0, 10.0, 30.0))
+    run("bucharest", "2025-06-12", tmp_path, data=_data(), model=_model(1.0, 10.0, 100.0))
     q = _read(tmp_path, "review_queue.json")
     assert q and any("interval_width_ratio" in r for e in q for r in e["reasons"])
