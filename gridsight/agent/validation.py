@@ -46,12 +46,15 @@ def sanitize_site_hourly(df: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
     flag = out.data_quality_flag.fillna("ok").astype(str)
     # later assignments win, so the most severe reason is applied last
     flag = flag.mask(out.energy_kwh < 0, "negative_energy")
+    # +/-inf is not a usable energy reading (GRI-47): flag it like NaN, so the baseline never sees it
+    flag = flag.mask(np.isinf(out.energy_kwh), "infinite_energy")
     flag = flag.mask(out.duplicated(["site_id", "ts"], keep="first") & out.ts.notna(), "duplicate")
     flag = flag.mask(out.energy_kwh.isna(), "missing_energy")
     flag = flag.mask(out.ts.isna(), "bad_timestamp")
     out["data_quality_flag"] = flag
-    # the contract forbids nulls: keep the row (flagged) with a placeholder, excluded from modelling
-    out["energy_kwh"] = out.energy_kwh.fillna(0.0)
+    # the contract forbids nulls and non-finite values: keep the row (flagged) with a placeholder,
+    # excluded from modelling
+    out["energy_kwh"] = out.energy_kwh.where(np.isfinite(out.energy_kwh), 0.0)
     out["ts"] = out.ts.fillna(pd.Timestamp("1970-01-01", tz="UTC"))
     issues = [dict(kind="input_quality", reason=str(r), rows=int(n))
               for r, n in flag[flag != "ok"].value_counts().items()]
