@@ -1,0 +1,12 @@
+# Three afternoon rows of site0 carry +inf energy. Known bug GRI-47: the rows are not flagged.
+# See docs/stress_scenarios.md.
+name: infinite_energy
+title: Infinite energy values
+description: Three afternoon rows of site0 carry energy_kwh = +inf. They should be flagged as bad rows and kept out of the baseline.
+known_bug: GRI-47
+seed: 42
+mutations:
+  - {op: set_value, column: energy_kwh, value: .inf, rows: [62, 63, 64]}
+model: baseline
+expect:
+  flagged_rows_min: 3

@@ -5,7 +5,8 @@ requires-python = ">=3.11"
 dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4", "scipy"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+app = ["streamlit", "pydeck"]
+dev = ["pytest", "ruff", "streamlit", "pydeck"]
 
 [tool.setuptools.packages.find]
 include = ["gridsight*"]
@@ -15,6 +16,7 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff.lint]
 ignore = ["C408", "E501"]
