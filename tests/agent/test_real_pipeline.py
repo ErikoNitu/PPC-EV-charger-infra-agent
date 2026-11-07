@@ -144,3 +144,21 @@ def test_run_real_path_writes_ops_outputs(tmp_path):
     assert "SYNTHETIC data. Demand" not in (out / "investment_report.md").read_text()
     msgs = [a["message"] for a in json.loads((out / "alerts.json").read_text())]
     assert any("no trained Model A" in m for m in msgs)            # baseline used, and said so
+
+
+def test_run_real_path_writes_cell_names_and_report_uses_them(tmp_path):
+    from gridsight.run import run
+
+    d = _processed(tmp_path)
+    cells = pd.read_parquet(d / "osm_poi_roads.parquet")
+    pd.DataFrame({"h3_id": cells.h3_id, "neighbourhood": "Testville", "sector": None, "name": "Testville"}
+                 ).to_parquet(d / "osm_places.parquet")
+    out = tmp_path / "out"
+    run("bucharest", "2025-06-12", out, data_dir=d, model_dir=tmp_path / "no_model")
+    names = pd.read_csv(out / "cell_names.csv")
+    assert set(names.name) == {"Testville"} and len(names) == len(cells)
+    assert "Testville (" in (out / "investment_report.md").read_text()
+    out2 = tmp_path / "out2"                                       # no places file: H3 labels, no side table
+    (d / "osm_places.parquet").unlink()
+    run("bucharest", "2025-06-12", out2, data_dir=d, model_dir=tmp_path / "no_model")
+    assert not (out2 / "cell_names.csv").exists()

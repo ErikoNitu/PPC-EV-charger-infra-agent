@@ -87,6 +87,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
             model, explainer, mnote = _load_model(model_dir, data, explainer)
             notes.append(mnote)
     data = data if data is not None else generate(seed=seed, n_cells=SYNTHETIC_CELLS)  # perceive (stub: synthetic)
+    cell_names: dict[str, str] = dict(data.get("cell_names") or {})   # GRI-66: real runs only, else H3 labels
     try:
         sh, qissues = sanitize_site_hourly(data.get("site_hourly"))
         issues += qissues
@@ -222,6 +223,8 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
                 notes.append(f"transformer_headroom unavailable: {type(exc).__name__}: {exc}")
         if data.get("cells_all") is not None:
             data["cells_all"].to_parquet(out / "cells.parquet", index=False)
+        if cell_names:
+            pd.DataFrame(sorted(cell_names.items()), columns=["h3_id", "name"]).to_csv(out / "cell_names.csv", index=False)
         if data.get("stations") is not None:
             data["stations"].to_parquet(out / "stations.parquet", index=False)
     write_alerts(alerts, out / "alerts.json")
@@ -234,7 +237,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     write_investment_report(city, date, plan.assessments if plan else None,
                             plan.selection if plan else pd.DataFrame(), out / "investment_report.md",
                             budget_eur=BUDGET_EUR, n_sites=N_SITES, low_confidence=LOW_CONFIDENCE,
-                            unavailable=plan_unavailable, data_note=REAL_INVEST_NOTE if real else None)
+                            unavailable=plan_unavailable, data_note=REAL_INVEST_NOTE if real else None, names=cell_names)
     clock.mark("act")
     meta = _run_meta(city, date, seed, data_dir, clock, sh, sites, fc, ops_res, plan, plan_unavailable, dec, queue,
                      alerts, issues, notes, degraded)
