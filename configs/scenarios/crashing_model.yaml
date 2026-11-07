@@ -11,7 +11,7 @@ expect:
   model_failure: true
   fallback_forecast: true
   input_quality: {}
-  alerts: 2
-  decision_types: [alert, schedule]
+  alerts: 3
+  decision_types: [alert, schedule, site]
   review_entries_min: 4
   review_reasons_contain: ["scenario model crashed on purpose"]

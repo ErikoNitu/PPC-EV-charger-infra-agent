@@ -3,6 +3,8 @@
 Phase 0: stubbed stages on synthetic data. Real stages replace the stubs per the Linear tickets.
 A2 wraps them in a validation layer: corrupted inputs are flagged, a failing model falls back to the
 baseline (is_fallback=True), and low-confidence decisions go to the human-review queue.
+A3 adds the investment stage (site_assessment -> portfolio) and the final outputs: investment_report.md,
+site_assessment.parquet (read by the dashboard) and grid / low-confidence alerts.
 """
 from __future__ import annotations
 
@@ -13,7 +15,21 @@ from pathlib import Path
 import pandas as pd
 
 from gridsight.agent.decision_log import DecisionLog
-from gridsight.agent.outputs import write_alerts, write_report, write_schedule
+from gridsight.agent.investment import (
+    BUDGET_EUR,
+    LOW_CONFIDENCE,
+    N_SITES,
+    PLANNING_MODEL_VERSION,
+    alert,
+    plan_investment,
+)
+from gridsight.agent.outputs import (
+    write_alerts,
+    write_investment_report,
+    write_report,
+    write_schedule,
+    write_site_assessment,
+)
 from gridsight.agent.validation import (
     DEFAULT_CONFIG,
     SITE_HOURLY_COLS,
@@ -29,6 +45,8 @@ from gridsight.contracts.schemas import validate
 from gridsight.explain import build_explanation, explain_binding_constraints, similar_stations
 from gridsight.synthetic.generate import generate
 
+SYNTHETIC_CELLS = 6   # cells in the default synthetic data; each cell costs ~3 grid checks, keep the run fast
+
 
 def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG,
@@ -41,7 +59,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_confidence(config_path)
-    data = data if data is not None else generate(seed=seed)      # perceive (stub: synthetic)
+    data = data if data is not None else generate(seed=seed, n_cells=SYNTHETIC_CELLS)  # perceive (stub: synthetic)
     hour = pd.Timestamp(date, tz="UTC")
     ts = pd.date_range(hour, periods=24, freq="h")
     issues: list[dict] = []
@@ -77,6 +95,19 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     if bool(fc.is_fallback.any()):
         alerts.append(dict(ts=hour.isoformat(), type="alert", message="forecast uses fallback baseline"))
 
+    plan, plan_unavailable = None, None                           # invest (A3)
+    if data.get("cells") is None or data.get("grid_zones") is None:
+        plan_unavailable = "data has no cells or grid_zones"
+    else:
+        try:
+            plan = plan_investment(data["cells"], data["grid_zones"], ts, n_sites=N_SITES, budget_eur=BUDGET_EUR)
+        except Exception as exc:  # noqa: BLE001 - a planning failure must never crash the run
+            plan_unavailable = f"{type(exc).__name__}: {exc}"
+    if plan is not None:
+        alerts += plan.alerts
+    else:
+        alerts.append(alert(hour.isoformat(), f"planning_unavailable: {plan_unavailable}"))
+
     log, queue = DecisionLog(), ReviewQueue()                     # explain + log
     binding = explain_binding_constraints(sched)
     for r in entity_confidence(fc, stats, cfg).itertuples():
@@ -94,6 +125,21 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
                                                        extra={"review_reasons": r.reasons}))
         if r.status == "human_review":
             queue.add(did, r.entity_id, r.reasons, r.confidence)
+    if plan is not None:
+        for r in plan.selection.itertuples():                     # one decision per selected site
+            low = bool(r.confidence < LOW_CONFIDENCE)
+            payback = None if pd.isna(r.payback_years) else float(r.payback_years)
+            did = log.record(hour, "site", f"select {r.charger_type} at {r.h3_id}",
+                             input_refs=[f"site_assessment:{r.h3_id}:{r.charger_type}"],
+                             forecast_refs=[PLANNING_MODEL_VERSION], confidence=float(r.confidence),
+                             status="human_review" if low else "auto",
+                             explanation={"reason": "portfolio ILP maximising total NPV", "score": float(r.score),
+                                          "npv_eur": float(r.npv_eur), "payback_years": payback})
+            if low:
+                reason = f"confidence {r.confidence:.2f} < {LOW_CONFIDENCE:g}"
+                queue.add(did, r.h3_id, [reason], float(r.confidence))
+                alerts.append(alert(hour.isoformat(), f"low_confidence_decision: {did} {r.charger_type} at "
+                                                      f"{r.h3_id} ({reason})"))
     cells = data.get("cells")
     for cid in new_sites or []:
         sim = similar_stations(cells, cid)
@@ -111,6 +157,12 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     write_alerts(alerts, out / "alerts.json")
     queue.write(out / "review_queue.json")
     write_report(city, date, dec, alerts, out / "report.md")
+    if plan is not None:
+        write_site_assessment(plan.assessments, out / "site_assessment.parquet")
+    write_investment_report(city, date, plan.assessments if plan else None,
+                            plan.selection if plan else pd.DataFrame(), out / "investment_report.md",
+                            budget_eur=BUDGET_EUR, n_sites=N_SITES, low_confidence=LOW_CONFIDENCE,
+                            unavailable=plan_unavailable)
     return {"files": sorted(p.name for p in out.iterdir()), "review_entries": len(queue),
             "n_alerts": len(alerts)}
 

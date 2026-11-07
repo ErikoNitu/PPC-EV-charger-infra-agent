@@ -12,7 +12,7 @@ expect:
   model_failure: false
   fallback_forecast: true
   input_quality: {missing_energy: 3}
-  alerts: 2
-  decision_types: [schedule]
+  alerts: 3
+  decision_types: [schedule, site]
   review_entries_min: 3
   review_reasons_contain: ["fallback forecast used"]

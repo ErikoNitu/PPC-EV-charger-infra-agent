@@ -38,7 +38,9 @@ def test_scenario_outcome_matches_expectations(tmp_path, name):
     result = run_scenario(name, tmp_path / name)
     assert result["status"] == "pass", result["mismatches"]
     assert result["mismatches"] == []
-    assert result["files"] == ["alerts.json", "decision_log.json", "report.md", "review_queue.json", "schedule.csv"]
+    # A3 adds the investment report and the dashboard parquet to every run with cells and grid zones.
+    assert result["files"] == ["alerts.json", "decision_log.json", "investment_report.md", "report.md",
+                               "review_queue.json", "schedule.csv", "site_assessment.parquet"]
 
 
 def test_expected_scenario_set_is_complete():

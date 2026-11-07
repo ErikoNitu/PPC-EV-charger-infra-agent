@@ -9,8 +9,10 @@ import pandas as pd
 from gridsight.contracts.schemas import validate
 from gridsight.run import main, run
 
-# Output files written by gridsight.run.run (A2 added review_queue.json).
-FILES = ["alerts.json", "decision_log.json", "report.md", "review_queue.json", "schedule.csv"]
+# Output files written by gridsight.run.run (A2 added review_queue.json; A3 added the investment report and
+# site_assessment.parquet for the dashboard).
+FILES = ["alerts.json", "decision_log.json", "investment_report.md", "report.md", "review_queue.json",
+         "schedule.csv", "site_assessment.parquet"]
 
 
 def test_run_creates_missing_nested_output_directory(tmp_path):
@@ -36,12 +38,12 @@ def test_run_schedule_file_is_contract_valid(tmp_path):
 
 
 def test_run_routes_fallback_forecast_to_alerts_and_review_queue(tmp_path):
-    # A2 routing: a nominal run records only schedule decisions. The fallback is reported in alerts.json and
-    # in the review reasons of the schedule decisions (and the review queue), not as an `alert` decision.
-    # A decision-level `alert` is recorded only for degraded runs (see gridsight/run.py).
+    # A2 routing: a nominal run records schedule decisions, plus one `site` decision per portfolio pick (A3).
+    # The fallback is reported in alerts.json and in the review reasons of the schedule decisions (and the
+    # review queue), not as an `alert` decision. A decision-level `alert` is recorded only for degraded runs.
     run("bucharest", "2025-06-12", tmp_path)
     dec = pd.read_json(tmp_path / "decision_log.json", orient="records")
-    assert set(dec.type) == {"schedule"}
+    assert set(dec.type) == {"schedule", "site"}
     report = (tmp_path / "report.md").read_text()
     n_review = int((dec.status == "human_review").sum())
     assert f"Decisions: {len(dec)} ({n_review} need human review)" in report

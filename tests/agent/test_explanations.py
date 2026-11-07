@@ -88,7 +88,8 @@ def test_run_records_explanations(tmp_path, fitted):
         explainer=get_explainer(hour_model), new_sites=["synthcell00"])
     recs = json.loads((out / "decision_log.json").read_text())
     sched = [r for r in recs if r["type"] == "schedule"]
-    site = [r for r in recs if r["type"] == "site"]
+    # `site` decisions include the portfolio picks (GRI-32); the new-site candidate is the one named "candidate site".
+    site = [r for r in recs if r["type"] == "site" and r["action"].startswith("candidate site")]
     assert sched and len(site) == 1
     for r in sched:
         ex = json.loads(r["explanation"])

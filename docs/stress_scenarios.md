@@ -71,7 +71,8 @@ is a fallback. So every site goes to human review with the reason `fallback fore
 **Missing energy_kwh column.** The `energy_kwh` column is removed from `site_hourly`.
 
 - The input is unusable. Alert: `input_unusable: InputError: site_hourly missing required columns`.
-- The run is degraded. The only decision is the degraded `alert` decision. No forecast is produced, so there is no fallback alert.
+- The run is degraded. No forecast is produced, so there is no fallback alert. The decisions are the degraded `alert`
+  record and one `site` decision per portfolio pick: the investment stage reads cells and grid zones, not `site_hourly`.
 - Review entries: 1, reason `missing required columns`.
 
 ### `empty_input`
@@ -99,7 +100,7 @@ it should have, so no review entry is created for it. The stub pipeline has no s
 
 - Alert: `model_failure: RuntimeError: scenario model crashed on purpose`. The run is degraded.
 - The run falls back to the baseline, so the fallback is used and reported.
-- Decision types: `alert` (the degraded record) and `schedule`. Review entries: at least 4.
+- Decision types: `alert` (the degraded record), `schedule` and `site`. Review entries: at least 4.
 
 ### `wide_intervals`
 

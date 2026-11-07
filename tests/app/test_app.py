@@ -180,13 +180,17 @@ def test_agent_log_shows_decisions_and_review_queue(sa, log_dir):
     at = _run()
     assert not at.exception
     m = _metrics(at)
-    assert m["Review queue"] == "3" and m["Decisions"] == "3"
+    # Decisions = schedule decisions (3) + one `site` decision per portfolio pick (GRI-32).
+    recs = json.loads((log_dir / "decision_log.json").read_text())
+    assert m["Review queue"] == "3" and m["Decisions"] == str(len(recs)) and len(recs) > 3
+    assert sum(r["type"] == "schedule" for r in recs) == 3
     queue = next(f for f in _frames(at) if "reasons" in f.columns)
     assert len(queue) == 3
     assert set(queue.reasons) == {"fallback forecast used"}
     assert queue.action.str.contains("stub schedule").all()
     sel = at.selectbox(key="explain_id")
-    assert set(sel.options) == set(queue.decision_id)
+    # The explain selector lists every decision record, not only the review queue.
+    assert set(sel.options) == {r["decision_id"] for r in recs}
     at.selectbox(key="explain_id").set_value("d0001").run()
     assert not at.exception
 
