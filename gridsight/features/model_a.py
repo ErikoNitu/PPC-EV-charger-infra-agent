@@ -45,8 +45,14 @@ def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site
 
 def build_training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, issue_times,
                          horizon_h: int = 24) -> pd.DataFrame:
-    """Features for each issue time (each using data strictly before it) plus the `y` target."""
+    """Features for each issue time (each using data strictly before it) plus the `y` target.
+
+    One row per (entity_id, ts, issue time). The `site_hourly` contract does not guarantee unique
+    (site_id, ts); duplicates are resolved by keeping the first row, the same rule `build_features`
+    applies to history, so features and target agree and `y` is never ambiguous.
+    """
     sites = sorted(site_hourly.site_id.unique())
     truth = site_hourly.rename(columns={"site_id": "entity_id", "energy_kwh": "y"})[["entity_id", "ts", "y"]]
+    truth = truth.drop_duplicates(["entity_id", "ts"], keep="first")
     frames = [build_features(site_hourly, weather, sites, t, horizon_h) for t in issue_times]
     return pd.concat(frames, ignore_index=True).merge(truth, on=["entity_id", "ts"], how="left")
