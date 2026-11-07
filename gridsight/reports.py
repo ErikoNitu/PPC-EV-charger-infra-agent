@@ -19,8 +19,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from gridsight.agent.investment import BUDGET_EUR, N_SITES
-
 
 def _table(df: pd.DataFrame, index_name: str) -> str:
     cols = [index_name, *df.columns]
@@ -87,7 +85,10 @@ def grid_inputs_section(outputs: Path) -> list[str]:
 
 
 def investment_report(outputs: Path) -> str | None:
-    from gridsight.planning.portfolio import compare
+    from gridsight.contracts.config import load_config
+    from gridsight.planning.portfolio import compare, planning_param
+
+    cfg = load_config()
 
     sa_path = outputs / "site_assessment.parquet"
     if not sa_path.exists() or not (outputs / "investment_report.md").exists():
@@ -95,7 +96,8 @@ def investment_report(outputs: Path) -> str | None:
     L = [(outputs / "investment_report.md").read_text().rstrip(), ""]
     zones = outputs / "grid_zones.csv"
     tof = dict(pd.read_csv(zones)[["h3_id", "transformer_id"]].values) if zones.exists() else None
-    cmp = compare(pd.read_parquet(sa_path), BUDGET_EUR, N_SITES, tof).set_index("method")
+    cmp = compare(pd.read_parquet(sa_path), planning_param(cfg, "budget_eur"),
+                  int(planning_param(cfg, "max_sites")), tof, cfg).set_index("method")
     L += ["## ILP portfolio vs greedy top-N baseline", "", _table(cmp, "method"), ""]
     L += grid_inputs_section(outputs)
     return "\n".join(L)
