@@ -71,18 +71,17 @@ def render_investment(df: pd.DataFrame) -> None:
     st.dataframe(table, hide_index=True, width="stretch")
 
 
-def main() -> None:
-    st.set_page_config(page_title="GridSight", layout="wide")
-    st.title("GridSight: charging site planning")
+def _site_view() -> pd.DataFrame | None:
+    """Site assessment rows after the sidebar filters, or None when there is nothing to show."""
     path = data.site_assessment_path()
     try:
         df = _load(str(path), path.stat().st_mtime if path.exists() else 0.0)
     except FileNotFoundError as exc:
         st.error(str(exc))
-        return
+        return None
     except Exception as exc:  # noqa: BLE001 - show contract problems instead of a stack trace
         st.error(f"Could not load {path}: {exc}")
-        return
+        return None
     st.caption(f"Source: {path} ({len(df)} assessments, {df.h3_id.nunique()} cells)")
     only_feasible = st.sidebar.checkbox("Feasible sites only", value=False)
     types = st.sidebar.multiselect("Charger types", sorted(df.charger_type.unique()),
@@ -92,12 +91,151 @@ def main() -> None:
         view = view[view.feasible]
     if view.empty:
         st.info("No sites match the filters.")
+        return None
+    return view
+
+
+def _missing_or_error(exc: Exception, what: str) -> None:
+    if isinstance(exc, FileNotFoundError):
+        st.info(str(exc))
+    else:
+        st.error(f"Could not load {what}: {exc}")
+
+
+OPS_FILES = ("schedule.csv", "grid_check_result.csv", "grid_check_result.parquet")
+LOG_FILES = ("decision_log.json", "review_queue.json")
+
+
+@st.cache_data(show_spinner=False)
+def _load_schedule(directory: str, mtime: float) -> pd.DataFrame:
+    return data.load_schedule(directory)
+
+
+@st.cache_data(show_spinner=False)
+def _load_grid(directory: str, mtime: float) -> pd.DataFrame:
+    return data.load_grid_check(directory)
+
+
+def _schedule_section(directory: str, mtime: float) -> None:
+    st.markdown("**Schedule**")
+    try:
+        sched = _load_schedule(directory, mtime)
+    except Exception as exc:  # noqa: BLE001 - missing files and contract problems both get a message
+        _missing_or_error(exc, directory)
         return
-    tab_map, tab_inv = st.tabs(["Map", "Investment"])
+    if sched.empty:
+        st.info("schedule.csv has no rows.")
+        return
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Schedule steps", f"{len(sched)}")
+    c2.metric("Peak commanded power", f"{sched.power_kw.max():.1f} kW")
+    c3.metric("Chargers", f"{sched.groupby(['hub_id', 'charger_id']).ngroups}")
+    power = sched.pivot_table(index="ts", columns=["hub_id", "charger_id"], values="power_kw")
+    power.columns = [f"{h}/{c}" for h, c in power.columns]
+    st.line_chart(power)
+    st.dataframe(sched, hide_index=True, width="stretch")
+
+    st.markdown("**Binding constraints** (what limited the commanded power, per schedule step)")
+    bc = sched.binding_constraint.value_counts().rename_axis("binding_constraint").reset_index(name="steps")
+    bc["share"] = (bc.steps / bc.steps.sum()).map("{:.0%}".format)
+    st.dataframe(bc, hide_index=True, width="stretch")
+
+
+def _grid_section(directory: str, mtime: float) -> None:
+    st.markdown("**Grid loading** (grid_check_result)")
+    try:
+        grid = _load_grid(directory, mtime)
+    except Exception as exc:  # noqa: BLE001
+        _missing_or_error(exc, directory)
+        return
+    if grid.empty:
+        st.info("grid_check_result has no rows.")
+        return
+    if bool(grid.overload.any()):
+        st.error("Overload in at least one step: loading is above the rated limit.")
+    if bool(grid.voltage_violation.any()):
+        st.error("Voltage violation in at least one step.")
+    st.line_chart(grid.pivot_table(index="ts", columns="transformer_id", values="loading_pct"))
+    per_trafo = grid.groupby("transformer_id").agg(
+        peak_loading_pct=("loading_pct", "max"), min_headroom_kw=("headroom_kw", "min"),
+        overload_steps=("overload", "sum"), voltage_violation_steps=("voltage_violation", "sum"),
+    ).reset_index()
+    st.dataframe(per_trafo, hide_index=True, width="stretch")
+    st.caption("Per transformer over all checked steps. Headroom is the extra load the transformer can still take.")
+
+
+def render_operations(directory: str) -> None:
+    st.subheader("Operations")
+    st.caption("Schedules, grid loading and binding constraints, read from `schedule.csv` and "
+               "`grid_check_result` in the pipeline output directory.")
+    mtime = data.latest_mtime(directory, OPS_FILES)
+    _schedule_section(directory, mtime)
+    _grid_section(directory, mtime)
+
+
+@st.cache_data(show_spinner=False)
+def _load_log(directory: str, mtime: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return data.load_decision_log(directory), data.load_review_queue(directory)
+
+
+def render_agent_log(directory: str) -> None:
+    st.subheader("Agent log")
+    st.caption("Decision records, their explanations and the human-review queue, read from "
+               "`decision_log.json` and `review_queue.json` in the pipeline output directory.")
+    try:
+        dec, queue = _load_log(directory, data.latest_mtime(directory, LOG_FILES))
+    except Exception as exc:  # noqa: BLE001
+        _missing_or_error(exc, directory)
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Decisions", f"{len(dec)}")
+    c2.metric("Need human review", f"{int((dec.status == 'human_review').sum())}")
+    c3.metric("Review queue", f"{len(queue)}")
+
+    st.markdown("**Human-review queue**")
+    if queue.empty:
+        st.success("The review queue is empty.")
+    else:
+        q = queue.assign(reasons=queue.reasons.map(lambda r: "; ".join(map(str, r)) if isinstance(r, list) else str(r)))
+        q = q.merge(dec[["decision_id", "type", "action"]], on="decision_id", how="left")
+        st.dataframe(q[["decision_id", "entity_id", "type", "action", "confidence", "reasons"]],
+                     hide_index=True, width="stretch")
+
+    st.markdown("**Decision records**")
+    if dec.empty:
+        st.info("decision_log.json has no records.")
+        return
+    cols = ["decision_id", "ts", "type", "action", "status", "confidence", "binding_constraint"]
+    st.dataframe(dec[cols], hide_index=True, width="stretch")
+    did = st.selectbox("Explain a decision", list(dec.decision_id), key="explain_id")
+    r = dec[dec.decision_id == did].iloc[0]
+    st.markdown(f"**{r.action}**  (status `{r.status}`, confidence {r.confidence:.0%})")
+    st.markdown("Explanation")
+    st.json(data.parse_json(r.explanation))
+    e1, e2 = st.columns(2)
+    e1.markdown("Input refs")
+    e1.json(data.parse_json(r.input_refs))
+    e2.markdown("Forecast refs")
+    e2.json(data.parse_json(r.forecast_refs))
+
+
+def main() -> None:
+    st.set_page_config(page_title="GridSight", layout="wide")
+    st.title("GridSight: charging site planning")
+    view = _site_view()
+    tab_map, tab_inv, tab_ops, tab_log = st.tabs(["Map", "Investment", "Operations", "Agent log"])
     with tab_map:
-        render_map(view)
+        if view is not None:
+            render_map(view)
     with tab_inv:
-        render_investment(view)
+        if view is not None:
+            render_investment(view)
+    out = str(data.output_dir())
+    with tab_ops:
+        render_operations(out)
+    with tab_log:
+        render_agent_log(out)
 
 
 main()
