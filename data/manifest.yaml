@@ -1,1 +1,71 @@
-sources: []
+# Provenance for every external data source. Only metadata lives in git; downloaded data never does.
+# sha256 values are for the verified sample responses checked on the retrieval date below.
+# Full-run row counts and checksums are filled in by the data-fetch workflow (D8) when `data-vN` is built.
+sources:
+  - id: open_meteo_archive_weather
+    ticket: GRI-14
+    contract: weather
+    module: gridsight/data/weather.py
+    url: https://archive-api.open-meteo.com/v1/archive
+    docs: https://open-meteo.com/en/docs/historical-weather-api
+    licence: CC BY 4.0 (https://open-meteo.com/en/terms); attribution required; free non-commercial API limits apply
+    retrieved: "2026-11-07"
+    status: verified-sample
+    verified_sample:
+      request: "latitude=44.44&longitude=26.10&start_date=2020-01-01&end_date=2020-01-07&hourly=temperature_2m,precipitation&timezone=GMT"
+      format: json
+      row_count: 168
+      sha256: 09156811af17cf974822e618c64e51dec1fd9ef10d8cc3fa42bdd231dcb5d051
+    notes: No API key needed for non-commercial use per the terms page reviewed; the docs page is silent on the key.
+
+  - id: pvgis_seriescalc_pv
+    ticket: GRI-14
+    contract: pv_profile
+    module: gridsight/data/pvgis.py
+    url: https://re.jrc.ec.europa.eu/api/v5_3/seriescalc
+    docs: https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/api-non-interactive-service_en
+    licence: Reuse under the Commission reuse policy (Decision 2011/833/EU), per https://joint-research-centre.ec.europa.eu/about-us/service-standards-and-principles/data-policy_en; attribution "PVGIS (c) European Union". Exact licence string not stated on the pages checked.
+    retrieved: "2026-11-07"
+    status: verified-sample
+    licence_status: needs-human-confirmation
+    verified_sample:
+      request: "lat=44.44&lon=26.10&startyear=2020&endyear=2020&pvcalculation=1&peakpower=1&loss=14&outputformat=csv"
+      format: csv (PVGIS-SARAH3 radiation database, as reported in the file header)
+      row_count: 8784
+      sha256: 0030e8fd52524dddfb6dc98d354bbfc06e6ce2705efb86cf7e5caf2a71c04d68
+    notes: Hourly stamps are UTC and are floored to the hour; P is in W for peakpower 1 kW.
+
+  - id: opcom_dam_prices
+    ticket: GRI-14
+    contract: prices
+    module: gridsight/data/prices.py
+    url: https://www.opcom.ro/rapoarte-pzu-raportPIP-export-csv/{day}/{month}/{year}/en
+    docs: https://opcom.ro/anunturi-stiri-pp/en/1 (announcement 02.12.2022 gives the DAM PIP CSV link)
+    licence: OPCOM disclaimer (https://opcom.ro/disclaimer/133/en). Non-commercial use only, internal company use only, must cite OPCOM, no public display or media use. Redistribution is not covered.
+    retrieved: "2026-11-07"
+    status: licence-review
+    blocked_reason: >-
+      Publishing prices in the data-vN GitHub release (D8) would be public redistribution, which the disclaimer
+      does not allow. Human decision needed before any release includes OPCOM prices. Fetching for internal
+      use is unaffected.
+    verified_sample:
+      request: "delivery day 2025-01-02, language en"
+      format: csv
+      row_count: 24
+      sha256: 4f6782768649773a6529189ac3df90e2a6045ddca1247cbd51aee2067d2888a9
+    notes: Hourly intervals (24 per day, 15-minute and DST days handled by the parser). Price column is Market Clearing Price in EUR/MWh for trading zone Romania.
+
+  - id: entsoe_day_ahead_prices
+    ticket: GRI-14
+    contract: prices
+    module: gridsight/data/prices.py
+    url: null  # not set: the endpoint is not verified against the official guide, so no URL is recorded
+    docs: https://transparency.entsoe.eu/ (RESTful API guide; the guide page returned HTTP 400 when fetched in this session)
+    licence: ENTSO-E Transparency Platform terms (not reviewed in this session)
+    retrieved: "2026-11-07"
+    status: data-blocked
+    blocked_reason: >-
+      1) ENTSOE_API_TOKEN is not set (human key, ticket GRI-9). 2) The endpoint, the Romanian bidding-zone EIC
+      code and the terms could not be verified against the official ENTSO-E guide. The code skips cleanly when
+      the token is absent.
+    verified_sample: null
