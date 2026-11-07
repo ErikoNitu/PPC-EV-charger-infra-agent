@@ -1,0 +1,19 @@
+{
+  "pois": {"version": 0.6, "generator": "hand-made fixture in Overpass JSON shape", "elements": [
+    {"type": "node", "id": 1, "lat": 44.4368, "lon": 26.1083, "tags": {"shop": "supermarket"}},
+    {"type": "node", "id": 2, "lat": 44.4370, "lon": 26.1085, "tags": {"shop": "clothes"}},
+    {"type": "way", "id": 3, "center": {"lat": 44.4366, "lon": 26.1080}, "tags": {"office": "company"}},
+    {"type": "node", "id": 4, "lat": 44.4369, "lon": 26.1082, "tags": {"amenity": "restaurant"}},
+    {"type": "way", "id": 5, "center": {"lat": 44.4367, "lon": 26.1086}, "tags": {"amenity": "parking"}},
+    {"type": "node", "id": 6, "lat": 44.4318, "lon": 26.0986, "tags": {"shop": "bakery"}},
+    {"type": "node", "id": 7, "lat": 44.4319, "lon": 26.0987, "tags": {"amenity": "cafe"}},
+    {"type": "node", "id": 8, "lat": 44.4320, "lon": 26.0985, "tags": {"amenity": "bench"}},
+    {"type": "node", "id": 9, "lat": 44.5000, "lon": 26.5000, "tags": {"shop": "kiosk"}}
+  ]},
+  "roads": {"version": 0.6, "generator": "hand-made fixture in Overpass JSON shape", "elements": [
+    {"type": "way", "id": 100, "tags": {"highway": "primary"}, "geometry": [
+      {"lat": 44.4368, "lon": 26.1060}, {"lat": 44.4368, "lon": 26.1100}]},
+    {"type": "way", "id": 101, "tags": {"highway": "residential"}, "geometry": [
+      {"lat": 44.4318, "lon": 26.0970}, {"lat": 44.4318, "lon": 26.1000}]}
+  ]}
+}
