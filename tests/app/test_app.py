@@ -80,29 +80,47 @@ def test_best_per_cell_and_colors(sa):
     assert data.score_color(100, 0, 100, True)[1] > data.score_color(0, 0, 100, True)[1]
 
 
-def test_app_renders_map_and_investment(sa):
+def _html(at) -> str:
+    """All markdown/HTML text the page rendered (cards, KPIs and tables are HTML in st.markdown)."""
+    return "\n".join(m.value for m in at.markdown)
+
+
+def _cells(at):
+    """Raw h3 ids behind the candidate selector (AppTest returns the format_func labels)."""
+    from app.views import cell_name
+    labels = at.selectbox(key="cell").options
+    return {c for c in (C1, C2, BAD) if any(cell_name(c) in o for o in labels)}
+
+
+def _page(at, name):
+    at.radio(key="nav").set_value(name).run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def test_app_renders_map_with_candidate_detail(sa):
     at = _run()
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["Map", "Investment", "Operations", "Agent log"]
-    m = _metrics(at)
-    assert m["Score"] == "90.0" and m["Payback"] == "2.0 y" and m["Feasible (grid)"] == "yes"
-    at.radio(key="ctype").set_value("DC50").run()
-    assert _metrics(at)["Payback"] == "4.0 y"
+    assert at.radio(key="nav").options == ["Map", "Investment", "Operations", "Agent log"]
+    page = _html(at)
+    assert "Where to build next" in page and "composite score" in page
+    assert "0.90" in page and "2.0 years" in page and "Feasible" in page          # C1 best type AC22, score 90
+    assert any(BAD in w.value for w in at.warning)                                  # non-H3 id reported, not mapped
+    assert _cells(at) == {C1, C2}
 
 
 def test_app_shows_infeasible_and_never_payback(sa):
     at = _run()
     at.selectbox(key="cell").set_value(C2).run()
-    m = _metrics(at)
-    assert m["Payback"] == "never" and m["Feasible (grid)"] == "NO"
-    assert any("grid check" in e.value for e in at.error)
+    page = _html(at)
+    assert "Needs grid reinforcement" in page and "never" in page
 
 
 def test_app_filter_feasible_only(sa):
     at = _run()
-    assert C2 in at.selectbox(key="cell").options
-    at.sidebar.checkbox[0].set_value(True).run()
-    assert C2 not in at.selectbox(key="cell").options
+    assert C2 in _cells(at)
+    at.checkbox(key="map_feasible").set_value(True).run()
+    assert _cells(at) == {C1}
 
 
 def test_app_missing_file_shows_message(monkeypatch, tmp_path):
@@ -110,6 +128,17 @@ def test_app_missing_file_shows_message(monkeypatch, tmp_path):
     at = _run()
     assert not at.exception
     assert at.error and "make app" in at.error[0].value
+
+
+def test_investment_resolves_portfolio_live(sa):
+    at = _page(_run(), "Investment")
+    page = _html(at)
+    assert "Investment plan" in page and "Sites selected" in page and "Why the portfolio differs from greedy" in page
+    at.selectbox(key="max_sites").set_value(1).run()
+    assert "max 1" in _html(at)
+    at.number_input(key="capex_AC22").set_value(1e9).run()                        # absurd capex: AC22 never pays back
+    assert not at.exception
+    assert "never" in _html(at)
 
 
 SCHEDULE = """hub_id,charger_id,ts,power_kw,binding_constraint
@@ -142,16 +171,15 @@ def ops_dir(tmp_path, monkeypatch):
 @pytest.fixture
 def log_dir(tmp_path, monkeypatch):
     d = tmp_path / "log"
-    run("bucharest", "2025-06-12", d)  # real pipeline on synthetic data: decision log + review queue
+    run("bucharest", "2025-06-12", d)  # real pipeline on synthetic data: decision log + review queue + run_meta
     monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(d))
     return d
 
 
-def test_operations_renders_schedule_grid_and_constraints(sa, ops_dir):
-    at = _run()
-    assert not at.exception
-    m = _metrics(at)
-    assert m["Schedule steps"] == "4" and m["Chargers"] == "2" and m["Peak commanded power"] == "22.0 kW"
+def test_operations_fallback_renders_schedule_grid_and_constraints(sa, ops_dir):
+    at = _page(_run(), "Operations")
+    page = _html(at)
+    assert "Schedule steps" in page and "22.0 kW" in page
     frames = _frames(at)
     bc = next(f for f in frames if "binding_constraint" in f.columns and "steps" in f.columns)
     assert dict(zip(bc.binding_constraint, bc.steps)) == {"transformer": 2, "none": 1, "departure": 1}
@@ -162,8 +190,7 @@ def test_operations_renders_schedule_grid_and_constraints(sa, ops_dir):
 
 
 def test_operations_missing_files_shows_message(sa):
-    at = _run()
-    assert not at.exception
+    at = _page(_run(), "Operations")
     msgs = [i.value for i in at.info]
     assert any("schedule.csv" in m and "make app" in m for m in msgs)
     assert any("grid_check_result.csv" in m for m in msgs)
@@ -171,33 +198,75 @@ def test_operations_missing_files_shows_message(sa):
 
 def test_operations_contract_violation_is_an_error_not_a_crash(sa, ops_dir):
     (ops_dir / "schedule.csv").write_text(SCHEDULE.replace("power_kw", "kw"))
-    at = _run()
-    assert not at.exception
+    at = _page(_run(), "Operations")
     assert any("Could not load" in e.value for e in at.error)
 
 
-def test_agent_log_shows_decisions_and_review_queue(sa, log_dir):
-    at = _run()
-    assert not at.exception
-    m = _metrics(at)
-    # Decisions = schedule decisions (3) + one `site` decision per portfolio pick (GRI-32).
+def _ops_outputs(d):
+    """Minimal real-run operations files: two sessions on one charger, LP vs uncontrolled."""
+    steps = pd.date_range("2025-06-12", periods=96, freq="15min", tz="UTC")
+    lp = np.where((steps.hour >= 9) & (steps.hour < 12), 6.6, 0.0)
+    unc = np.where((steps.hour >= 8) & (steps.hour < 11), 6.6, 0.0)
+    pd.DataFrame({"ts": steps, "lp_kw": lp, "uncontrolled_kw": unc, "pv_kw": 5.0, "cap_kw": 100.0,
+                  "price_eur_mwh": np.where(steps.hour < 9, 150.0, 60.0), "loading_lp_pct": 40 + lp,
+                  "loading_uncontrolled_pct": 40 + unc, "loading_base_pct": 40.0}).to_csv(d / "ops_timeseries.csv",
+                                                                                          index=False)
+    pd.DataFrame({"session_id": ["s1"], "station_id": ["PALO ALTO CA / BRYANT #1#p1"],
+                  "connect_ts": ["2025-06-12 08:00:00+00:00"], "disconnect_ts": ["2025-06-12 14:00:00+00:00"],
+                  "kwh_requested": [19.8], "kwh_lp": [19.8], "kwh_uncontrolled": [19.8]}).to_csv(
+        d / "ops_sessions.csv", index=False)
+    sched = pd.DataFrame({"hub_id": "pa_hub", "charger_id": "PALO ALTO CA / BRYANT #1#p1",
+                          "ts": steps[lp > 0], "power_kw": 6.6, "binding_constraint": "price"})
+    sched.to_csv(d / "schedule.csv", index=False)
+    (d / "ops_meta.json").write_text(json.dumps({"hub_id": "pa_hub", "transformer_id": "T_x", "rated_kva": 400.0,
+                                                "charger_kw": 6.6, "n_chargers": 1, "n_sessions": 1, "pv_kwp": 50.0}))
+    pd.DataFrame({"energy_delivered_kwh": [19.8, 19.8], "requests_fully_met_share": [1.0, 1.0],
+                  "energy_cost_eur": [2.5, 1.2], "peak_demand_kw": [6.6, 6.6],
+                  "transformer_overload_hours": [0.0, 0.0], "voltage_violation_hours": [0.0, 0.0],
+                  "max_loading_pct": [46.6, 46.6], "pv_self_consumption_share": [0.5, 0.6]},
+                 index=pd.Index(["uncontrolled", "lp_p90"], name="controller")).to_csv(d / "ops_kpis.csv")
+
+
+def test_operations_view_compares_lp_with_uncontrolled(sa, tmp_path, monkeypatch):
+    """GRI-49: real-data runs write ops_* files; the Operations page shows KPIs, charts and why-cards."""
+    out = tmp_path / "ops_out"
+    out.mkdir()
+    _ops_outputs(out)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    page = _html(at)
+    assert "Smart charging" in page and "€1.20" in page and "-1.30 vs uncontrolled" in page
+    assert "No overload" in page and "Charging moved to cheaper steps" in page
+    at.radio(key="ops_ctrl").set_value("Uncontrolled").run()
+    assert not at.exception and "€2.50" in _html(at)
+
+
+def test_agent_log_shows_stages_decisions_and_review_queue(sa, log_dir):
+    at = _page(_run(), "Agent log")
+    page = _html(at)
     recs = json.loads((log_dir / "decision_log.json").read_text())
-    assert m["Review queue"] == "3" and m["Decisions"] == str(len(recs)) and len(recs) > 3
     assert sum(r["type"] == "schedule" for r in recs) == 3
-    queue = next(f for f in _frames(at) if "reasons" in f.columns)
-    assert len(queue) == 3
-    assert set(queue.reasons) == {"fallback forecast used"}
-    assert queue.action.str.contains("stub schedule").all()
+    for stage in ("1. Perceive", "2. Estimate", "3. Operate", "4. Plan", "5. Log", "6. Act"):
+        assert stage in page
+    assert "Completed · 3 waiting for review" in page and "3 open" in page
+    assert "fallback forecast used" in page and "stub schedule" in page
     sel = at.selectbox(key="explain_id")
-    # The explain selector lists every decision record, not only the review queue.
-    assert set(sel.options) == {r["decision_id"] for r in recs}
+    assert {o.split(" · ")[0] for o in sel.options} == {r["decision_id"] for r in recs}   # every decision, not only the review queue
     at.selectbox(key="explain_id").set_value("d0001").run()
     assert not at.exception
 
 
-def test_agent_log_missing_files_shows_message(sa):
-    at = _run()
+def test_agent_log_review_action_is_recorded(sa, log_dir):
+    at = _page(_run(), "Agent log")
+    at.button(key="acc_d0000").click().run()
     assert not at.exception
+    actions = json.loads((log_dir / "human_actions.json").read_text())
+    assert actions[-1]["subject"] == "review:d0000" and actions[-1]["action"] == "accepted"
+    assert "Resolved: accepted" in _html(at) and "2 open" in _html(at)
+
+
+def test_agent_log_missing_files_shows_message(sa):
+    at = _page(_run(), "Agent log")
     assert any("decision_log.json" in i.value and "make app" in i.value for i in at.info)
 
 
@@ -207,13 +276,12 @@ def test_agent_log_empty_queue_is_reported(sa, tmp_path, monkeypatch):
     (d / "decision_log.json").write_text("[]")
     (d / "review_queue.json").write_text("[]")
     monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(d))
-    at = _run()
-    assert not at.exception
+    at = _page(_run(), "Agent log")
     assert any("review queue is empty" in s.value for s in at.success)
     assert any("no records" in i.value for i in at.info)
 
 
-def test_demo_outputs_cover_ops_and_log_views(tmp_path, monkeypatch):
+def test_demo_outputs_cover_every_page(tmp_path, monkeypatch):
     site = tmp_path / "outputs" / "site_assessment.parquet"
     names = write_all(site, n_cells=2)  # small synthetic set keeps the test quick
     assert {"site_assessment.parquet", "schedule.csv", "grid_check_result.csv", "decision_log.json",
@@ -225,21 +293,15 @@ def test_demo_outputs_cover_ops_and_log_views(tmp_path, monkeypatch):
     monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
     monkeypatch.setenv("GRIDSIGHT_SITE_ASSESSMENT", str(site))
     at = _run()
-    assert not at.exception
-    assert not at.error
+    for name in ("Map", "Investment", "Operations", "Agent log"):
+        _page(at, name)
+        assert not at.error, (name, [e.value for e in at.error])
 
 
-def test_operations_view_compares_lp_with_uncontrolled(sa, tmp_path, monkeypatch):
-    """GRI-49: real-data runs write ops_kpis.csv; the Operations tab shows LP vs uncontrolled."""
-    out = tmp_path / "ops_out"
-    run("bucharest", "2025-06-12", out)
-    pd.DataFrame({"energy_delivered_kwh": [100.0, 100.0], "requests_fully_met_share": [1.0, 1.0],
-                  "energy_cost_eur": [12.0, 10.5], "peak_demand_kw": [50.0, 40.0],
-                  "transformer_overload_hours": [1.5, 0.0], "voltage_violation_hours": [0.0, 0.0],
-                  "max_loading_pct": [104.0, 95.0], "pv_self_consumption_share": [0.8, 0.9]},
-                 index=pd.Index(["uncontrolled", "lp_p90"], name="controller")).to_csv(out / "ops_kpis.csv")
-    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
-    at = _run()
-    assert not at.exception
-    m = _metrics(at)
-    assert m["Energy cost"] == "EUR 10.50" and m["Overload hours"] == "0"
+def test_severity_and_charger_labels():
+    from app.charts import charger_label
+
+    assert data.severity("transformer_overload: T at 120%") == "critical"
+    assert data.severity("grid_violation: x") == "warning"
+    assert data.severity("transformer_overload_avoided: T") == "info"
+    assert charger_label("PALO ALTO CA / BRYANT #4#p1") == "Bryant #4 · port 1"
