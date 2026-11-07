@@ -20,7 +20,7 @@ from gridsight.models.datasets import load_data
 from gridsight.models.evaluation import metrics
 from gridsight.models.lgbm import LGBMQuantile
 
-THRESHOLDS = (1.5, 2, 3, 4, 5, 6)
+THRESHOLDS = (1.5, 2, 3, 4, 5, 6, 7, 8, 10)
 QUANTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
 ACTIVE_FRACTION = 0.1   # "active" hour: p50 >= this fraction of the window's mean p50
 PIPE = "energy_weighted_24h (pipeline)"

@@ -26,7 +26,7 @@ def _model(p10, p50, p90, fallback=False):
 
 def test_thresholds_read_from_config():
     cfg = load_confidence()
-    assert cfg["max_interval_width_ratio"] == 1.5 and cfg["min_history_hours"] == 168
+    assert cfg["max_interval_width_ratio"] == 8.0 and cfg["min_history_hours"] == 168
 
 
 def test_corrupted_rows_flagged_not_dropped():

@@ -10,7 +10,7 @@ splits:                     # test range readable ONLY by gridsight.models.evalu
 stress_windows:             # reported separately by gridsight.models.evaluation, never used for tuning
   covid_2020q2: ["2020-04-01", "2020-06-30"]   # Palo Alto sessions fell ~80% vs 2020Q1 (shelter-in-place)
 confidence:
-  max_interval_width_ratio: 1.5   # (p90-p10)/max(p50,eps) above this -> human review
+  max_interval_width_ratio: 8.0   # energy-weighted 24 h ratio sum(p90-p10)/sum(p50) above this -> human review; ~17% of val decisions on real Palo Alto (GRI-53)
   min_history_hours: 168
   max_gap_fraction: 0.2
 grid:
