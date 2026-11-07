@@ -19,9 +19,14 @@ grid:
 financial:
   discount_rate: 0.08
   horizon_years: 10
-  tariff_eur_per_kwh: 0.45
+  # Sources and status of every value: DATA_SOURCES.md, "Financial assumptions and planning limits (GRI-52)".
+  tariff_eur_per_kwh: 0.43     # public DC price, RO (default for a type without its own tariff)
   charger_types:
-    AC22:  {power_kw: 22,  capex_eur: 2500}
-    DC50:  {power_kw: 50,  capex_eur: 25000}
-    DC150: {power_kw: 150, capex_eur: 70000}
+    AC22:  {power_kw: 22,  capex_eur: 6500,   tariff_eur_per_kwh: 0.30}   # public AC about 1.5 lei/kWh
+    DC50:  {power_kw: 50,  capex_eur: 40000}
+    DC150: {power_kw: 150, capex_eur: 100000}
   ev_growth_multiplier_per_year: 1.2
+planning:                      # portfolio limits (assumptions, user decision)
+  budget_eur: 100000
+  max_sites: 3
+  min_site_distance_m: 600
