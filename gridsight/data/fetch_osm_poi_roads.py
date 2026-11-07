@@ -139,8 +139,12 @@ def aggregate(city: str, bbox, res: int, pois: dict, roads: dict) -> pd.DataFram
     return pd.DataFrame(rows)
 
 
-def fetch(city: str, bbox, res: int, client: Client = http_client, cache_dir: Path | None = None) -> pd.DataFrame:
-    """Download (or read from the raw cache) both Overpass answers and aggregate them."""
+def fetch(city: str, bbox, res: int, client: Client | None = None, cache_dir: Path | None = None) -> pd.DataFrame:
+    """Download (or read from the raw cache) both Overpass answers and aggregate them.
+
+    `client` defaults to the module-level `http_client`, looked up at call time so patches apply.
+    """
+    client = client or http_client
     raw = {}
     for name, query in (("pois", poi_query(bbox)), ("roads", road_query(bbox))):
         path = cache_dir / f"{city}_{name}.json" if cache_dir else None
