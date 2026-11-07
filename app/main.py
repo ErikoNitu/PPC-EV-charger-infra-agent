@@ -169,8 +169,38 @@ def render_operations(directory: str) -> None:
     st.caption("Schedules, grid loading and binding constraints, read from `schedule.csv` and "
                "`grid_check_result` in the pipeline output directory.")
     mtime = data.latest_mtime(directory, OPS_FILES)
+    _kpi_section(directory)
     _schedule_section(directory, mtime)
     _grid_section(directory, mtime)
+
+
+def _kpi_section(directory: str) -> None:
+    """LP controller vs uncontrolled charging (written by real-data runs: ops_kpis.csv, grid_check_uncontrolled.csv)."""
+    kp = Path(directory) / "ops_kpis.csv"
+    if not kp.exists():
+        return
+    k = pd.read_csv(kp, index_col=0)
+    st.markdown("**LP controller vs uncontrolled charging** (same sessions, same transformer)")
+    if {"lp_p90", "uncontrolled"} <= set(k.index):
+        lp, unc = k.loc["lp_p90"], k.loc["uncontrolled"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Energy cost", f"EUR {lp.energy_cost_eur:.2f}", f"{lp.energy_cost_eur - unc.energy_cost_eur:+.2f}",
+                  delta_color="inverse")
+        c2.metric("Requests fully met", f"{lp.requests_fully_met_share:.0%}",
+                  f"{(lp.requests_fully_met_share - unc.requests_fully_met_share) * 100:+.0f} pp")
+        c3.metric("Peak hub power", f"{lp.peak_demand_kw:.1f} kW", f"{lp.peak_demand_kw - unc.peak_demand_kw:+.1f}",
+                  delta_color="inverse")
+        c4.metric("Overload hours", f"{lp.transformer_overload_hours:g}",
+                  f"{lp.transformer_overload_hours - unc.transformer_overload_hours:+g}", delta_color="inverse")
+    st.dataframe(k, width="stretch")
+    up = Path(directory) / "grid_check_uncontrolled.csv"
+    gp = Path(directory) / "grid_check_result.csv"
+    if up.exists() and gp.exists():
+        both = pd.concat([pd.read_csv(gp).assign(controller="lp_p90"),
+                          pd.read_csv(up).assign(controller="uncontrolled")])
+        both["ts"] = pd.to_datetime(both.ts, utc=True)
+        st.caption("Hub transformer loading (%) under each controller")
+        st.line_chart(both.pivot_table(index="ts", columns="controller", values="loading_pct"))
 
 
 @st.cache_data(show_spinner=False)

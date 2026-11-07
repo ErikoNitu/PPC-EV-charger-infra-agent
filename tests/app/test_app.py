@@ -227,3 +227,19 @@ def test_demo_outputs_cover_ops_and_log_views(tmp_path, monkeypatch):
     at = _run()
     assert not at.exception
     assert not at.error
+
+
+def test_operations_view_compares_lp_with_uncontrolled(sa, tmp_path, monkeypatch):
+    """GRI-49: real-data runs write ops_kpis.csv; the Operations tab shows LP vs uncontrolled."""
+    out = tmp_path / "ops_out"
+    run("bucharest", "2025-06-12", out)
+    pd.DataFrame({"energy_delivered_kwh": [100.0, 100.0], "requests_fully_met_share": [1.0, 1.0],
+                  "energy_cost_eur": [12.0, 10.5], "peak_demand_kw": [50.0, 40.0],
+                  "transformer_overload_hours": [1.5, 0.0], "voltage_violation_hours": [0.0, 0.0],
+                  "max_loading_pct": [104.0, 95.0], "pv_self_consumption_share": [0.8, 0.9]},
+                 index=pd.Index(["uncontrolled", "lp_p90"], name="controller")).to_csv(out / "ops_kpis.csv")
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _run()
+    assert not at.exception
+    m = _metrics(at)
+    assert m["Energy cost"] == "EUR 10.50" and m["Overload hours"] == "0"
