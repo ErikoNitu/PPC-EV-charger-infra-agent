@@ -87,3 +87,19 @@ site in Bucharest time, because no public Romanian session data exists. Details 
 
 `make check` runs ruff and the test suite (tests never use the network). Contributor and agent workflow:
 [AGENTS.md](AGENTS.md). Data releases: [docs/data-release.md](docs/data-release.md).
+
+### Developer tools
+
+The agents' code-review-graph MCP server is optional and not part of `make setup`. `.mcp.json` holds machine-specific
+paths, so it is not tracked. To enable it:
+
+```bash
+make setup                                   # if you have not done it yet
+.venv/bin/pip install -e ".[graph]"          # installs code-review-graph (PyPI) with its console script
+cp .mcp.json.example .mcp.json               # local copy, gitignored
+source .venv/bin/activate                    # or set "command" in .mcp.json to /absolute/path/.venv/bin/code-review-graph
+```
+
+The example runs `code-review-graph serve` from `PATH`, so start Claude Code from the activated venv, or point
+`command` at the absolute path of the console script. Without the file, the graph tools are simply unavailable and
+agents fall back to reading the source.
