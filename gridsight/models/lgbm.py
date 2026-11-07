@@ -74,6 +74,32 @@ class LGBMQuantile:
                             "model_version": self.version, "is_fallback": False})
         return validate("forecast", out)
 
+    def save(self, directory) -> None:
+        """Write the three boosters plus metadata (no history: callers supply it via update_history)."""
+        import json
+        from pathlib import Path
+
+        d = Path(directory)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, booster in self.models.items():
+            booster.save_model(str(d / f"booster_{name}.txt"))
+        feature_set = "calendar" if self.calendar else "base"
+        (d / "model_meta.json").write_text(json.dumps(
+            {"params": self.params, "seed": self.seed, "version": self.version, "features": feature_set}, indent=2))
+
+    @classmethod
+    def load(cls, directory) -> "LGBMQuantile":
+        import json
+        from pathlib import Path
+
+        import lightgbm as lgb
+
+        d = Path(directory)
+        meta = json.loads((d / "model_meta.json").read_text())
+        m = cls(meta["params"], seed=meta["seed"], version=meta["version"], features=meta["features"])
+        m.models = {name: lgb.Booster(model_file=str(d / f"booster_{name}.txt")) for name in QUANTILES}
+        return m
+
     def explain(self, forecast: pd.DataFrame) -> pd.DataFrame:
         imp = self.models["p50"].feature_importance("gain")
         top = self.features[int(np.argmax(imp))]

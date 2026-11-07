@@ -64,6 +64,9 @@ def train(source: str = "synthetic", out_dir: str | Path = "outputs/model_a", co
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "best_params.json").write_text(json.dumps({"params": params, "source": source, "seed": seed}, indent=2))
+    # the train-only fit is what the pipeline loads (gridsight.run): it has never seen val or test rows
+    best.version = f"lgbm_quantile_v1:{Path(source).name}"
+    best.save(out / "model")
     table.to_csv(out / "tuning.csv", index=False)
     (out / "val_metrics.md").write_text(to_markdown(val))
     return dict(params=params, tuning=table, val=val)
