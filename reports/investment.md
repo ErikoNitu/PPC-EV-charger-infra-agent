@@ -10,9 +10,9 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | Cell | Charger | Score | NPV (EUR) | Payback (y) | Confidence | Status |
 |---|---|---|---|---|---|---|
-| 881eeeb483fffff | DC50 | 87.4 | 143,788 | 1.5 | 0.51 | auto |
-| 881eeeb4abfffff | DC50 | 85.0 | 133,241 | 1.7 | 0.51 | auto |
-| 881eeeb6bdfffff | DC50 | 89.8 | 150,308 | 1.4 | 0.51 | auto |
+| 881eeeb483fffff | DC50 | 87.4 | 143,788 | 1.5 | 0.58 | auto |
+| 881eeeb4abfffff | DC50 | 85.0 | 133,241 | 1.7 | 0.58 | auto |
+| 881eeeb6bdfffff | DC50 | 89.8 | 150,308 | 1.4 | 0.58 | auto |
 
 ## Candidates
 
@@ -20,16 +20,16 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | Cell | Charger | Score | NPV (EUR) | Payback (y) | Confidence | Feasible |
 |---|---|---|---|---|---|---|
-| 881eec6b2dfffff | AC22 | 99.9 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb6bdfffff | AC22 | 99.8 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb483fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.51 | yes |
-| 881eec6b23fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb687fffff | AC22 | 99.6 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb697fffff | AC22 | 99.5 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb6b5fffff | AC22 | 99.1 | 87,183 | 0.2 | 0.51 | yes |
-| 881eeeb6b1fffff | AC22 | 98.8 | 86,620 | 0.2 | 0.51 | yes |
-| 881eec6b0dfffff | AC22 | 98.6 | 86,828 | 0.2 | 0.51 | yes |
-| 881eeeb6a9fffff | AC22 | 98.3 | 86,468 | 0.2 | 0.51 | yes |
+| 881eec6b2dfffff | AC22 | 99.9 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb6bdfffff | AC22 | 99.8 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb483fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.58 | yes |
+| 881eec6b23fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb687fffff | AC22 | 99.6 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb697fffff | AC22 | 99.5 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb6b5fffff | AC22 | 99.1 | 87,183 | 0.2 | 0.58 | yes |
+| 881eeeb6b1fffff | AC22 | 98.8 | 86,620 | 0.2 | 0.58 | yes |
+| 881eec6b0dfffff | AC22 | 98.6 | 86,828 | 0.2 | 0.58 | yes |
+| 881eeeb6a9fffff | AC22 | 98.3 | 86,468 | 0.2 | 0.58 | yes |
 
 ## Limitations
 
@@ -40,5 +40,5 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | method | objective_npv_eur | capex_eur | n_sites | runtime_s |
 |---|---|---|---|---|
-| ilp | 4.273e+05 | 7.5e+04 | 3 | 0.02197 |
-| greedy | 2.615e+05 | 7500 | 3 | 0.005439 |
+| ilp | 4.273e+05 | 7.5e+04 | 3 | 0.01812 |
+| greedy | 2.615e+05 | 7500 | 3 | 0.006648 |

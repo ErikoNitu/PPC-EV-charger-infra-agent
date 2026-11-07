@@ -56,8 +56,10 @@ For the next developer, human or agent. Scope: [GridSight_revised.md](GridSight_
    `planning/finance.py`). AC22 capex €2,500 saturates the financial score, so every top candidate is AC22, scores
    about 1.00 and pays back in 0.2 years. Try values in the dashboard's Investment page, then set them in the config.
    Same for the planning budget (100k), max sites (3) and spacing (600 m) in `agent/investment.py` / `planning/portfolio.py`.
-2. **Human-review threshold** `confidence.max_interval_width_ratio: 1.5` was set on synthetic data. Real hourly
-   site forecasts have an energy-weighted (P90−P10)/P50 of about 4, so 8 of 11 decisions go to review.
+2. **Human-review threshold** `confidence.max_interval_width_ratio` was 1.5 (synthetic data). GRI-53 proposes 8.0
+   (energy-weighted 24 h ratio, definition unchanged): about 17% of validation decisions on real Palo Alto go to
+   review instead of 100%. Needs the user's approval (merging the GRI-53 PR = approval).
+   Analysis: `python -m gridsight.agent.review_threshold_analysis`.
 3. **Licence sign-offs:** Palo Alto (portal-wide ODC PDDL, no dataset-specific licence), PVGIS (exact licence
    string), OpenChargeMap third-party records. OPCOM is internal use only: `make data FETCH=1` fetches it locally
    (`WITH_OPCOM=1` default); the release workflow passes `WITH_OPCOM=0`.
