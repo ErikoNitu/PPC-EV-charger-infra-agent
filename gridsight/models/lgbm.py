@@ -1,0 +1,86 @@
+"""Model A: LightGBM quantile regression (p10/p50/p90) on the M1 features. Output: `forecast` contract.
+
+`fit` uses only rows with ts < `train_end` (exclusive) when given. `predict` builds features from
+history strictly before `start`. Quantiles are sorted so p10 <= p50 <= p90.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from gridsight.contracts.schemas import validate
+from gridsight.features.model_a import FEATURE_COLUMNS, build_features, build_training_frame
+
+QUANTILES = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
+DEFAULT_PARAMS = dict(n_estimators=300, learning_rate=0.05, num_leaves=15, min_child_samples=20,
+                      subsample=0.8, subsample_freq=1, colsample_bytree=0.8)
+WARMUP_H = 168  # history needed before the first usable training hour (lag_168h)
+
+
+class LGBMQuantile:
+    description = "LightGBM quantile regression on lag/calendar/weather features."
+
+    def __init__(self, params: dict | None = None, seed: int = 42, version: str = "lgbm_quantile_v1") -> None:
+        self.params = {**DEFAULT_PARAMS, **(params or {})}
+        self.seed = seed
+        self.version = version
+        self.models: dict[str, object] = {}
+        self._hist: pd.DataFrame | None = None
+        self._weather: pd.DataFrame | None = None
+
+    @staticmethod
+    def training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None,
+                       train_end: pd.Timestamp | None = None) -> pd.DataFrame:
+        """Features + target for daily issue times using rows with ts < train_end (reusable across fits)."""
+        sh = site_hourly if train_end is None else site_hourly[site_hourly.ts < pd.Timestamp(train_end)]
+        first = (sh.ts.min() + pd.Timedelta(hours=WARMUP_H)).ceil("D")
+        days = pd.date_range(first, sh.ts.max().floor("D") - pd.Timedelta(hours=23), freq="D")
+        return build_training_frame(sh, weather, days, 24).dropna(subset=["y"])
+
+    def fit(self, site_hourly: pd.DataFrame, weather: pd.DataFrame | None = None,
+            train_end: pd.Timestamp | None = None, frame: pd.DataFrame | None = None) -> None:
+        import lightgbm as lgb
+
+        sh = site_hourly if train_end is None else site_hourly[site_hourly.ts < pd.Timestamp(train_end)]
+        self._hist, self._weather = sh, weather
+        if frame is None:
+            frame = self.training_frame(site_hourly, weather, train_end)
+        ds = lgb.Dataset(frame[FEATURE_COLUMNS], frame["y"], free_raw_data=False)
+        p = dict(self.params)
+        rounds = p.pop("n_estimators")
+        for name, alpha in QUANTILES.items():
+            params = dict(objective="quantile", alpha=alpha, seed=self.seed, deterministic=True,
+                          force_row_wise=True, num_threads=1, verbose=-1, bagging_seed=self.seed,
+                          feature_fraction_seed=self.seed, **{("bagging_fraction" if k == "subsample" else
+                          "bagging_freq" if k == "subsample_freq" else
+                          "feature_fraction" if k == "colsample_bytree" else k): v for k, v in p.items()})
+            self.models[name] = lgb.train(params, ds, num_boost_round=rounds)
+
+    def update_history(self, site_hourly: pd.DataFrame, weather: pd.DataFrame | None = None) -> None:
+        """Provide history for prediction (features use only ts < start). Does not refit."""
+        self._hist, self._weather = site_hourly, weather
+
+    def predict(self, site_ids: list[str], start: pd.Timestamp, horizon_h: int = 24) -> pd.DataFrame:
+        if not self.models or self._hist is None:
+            raise RuntimeError("fit() first")
+        f = build_features(self._hist, self._weather, site_ids, pd.Timestamp(start), horizon_h)
+        X = f[FEATURE_COLUMNS]
+        q = np.sort(np.column_stack([self.models[n].predict(X) for n in QUANTILES]), axis=1)
+        q = np.clip(q, 0, None)
+        out = pd.DataFrame({"entity_id": f.entity_id, "ts": f.ts, "p10": q[:, 0], "p50": q[:, 1], "p90": q[:, 2],
+                            "model_version": self.version, "is_fallback": False})
+        return validate("forecast", out)
+
+    def explain(self, forecast: pd.DataFrame) -> pd.DataFrame:
+        imp = self.models["p50"].feature_importance("gain")
+        top = FEATURE_COLUMNS[int(np.argmax(imp))]
+        return pd.DataFrame({"entity_id": forecast.entity_id, "ts": forecast.ts,
+                             "driver": self.version, "detail": f"{self.description} Top feature: {top}."})
+
+
+def as_run_model(model: LGBMQuantile):
+    """Adapter for gridsight.run.run(model=...): model(sh, sites, ts) -> forecast."""
+    def _call(sh: pd.DataFrame, sites: list[str], ts: pd.DatetimeIndex) -> pd.DataFrame:
+        model.update_history(sh, model._weather)
+        return model.predict(sites, ts[0], len(ts))
+    return _call
