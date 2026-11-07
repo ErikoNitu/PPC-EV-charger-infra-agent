@@ -1,2 +1,13 @@
 # Added by code-review-graph
 .code-review-graph/
+.venv/
+__pycache__/
+*.pyc
+.env
+data/*
+!data/manifest.yaml
+!data/samples/
+outputs/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
