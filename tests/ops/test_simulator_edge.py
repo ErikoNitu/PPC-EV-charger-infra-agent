@@ -147,10 +147,35 @@ def test_hub_load_of_empty_schedule_is_empty():
     assert hub_load(sch).empty
 
 
-# --- known defect, tracked in GRI-44 ----------------------------------------------------
+# --- zero-duration sessions (GRI-44) ----------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-44: zero-duration session drops its kWh without a flag")
 def test_zero_duration_session_energy_is_not_silently_dropped():
-    s = _sess([("a", 0, 0, 5.0)])
+    # Unserved demand is flagged: one zero-power row at the connect step, binding_constraint departure.
+    sch = simulate_hub(_sess([("a", 0, 0, 5.0)]), "h")
+    validate("schedule", sch)
+    assert len(sch) == 1
+    assert sch.charger_id.iloc[0] == "a"
+    assert sch.ts.iloc[0] == BASE
+    assert sch.power_kw.iloc[0] == 0.0
+    assert sch.binding_constraint.iloc[0] == "departure"
+
+
+def test_zero_duration_session_is_flagged_at_its_own_step_when_connect_is_unaligned():
+    sch = simulate_hub(_sess([("a", 7, 0, 5.0)]), "h")
+    assert sch.ts.iloc[0] == BASE  # 08:07 falls in the 08:00 step
+    assert sch.binding_constraint.iloc[0] == "departure"
+
+
+def test_zero_duration_session_does_not_change_energy_of_other_sessions():
+    s = _sess([("a", 0, 60, 11.0), ("b", 30, 0, 5.0)])
     sch = simulate_hub(s, "h")
-    assert _energy_by_charger(sch).get("a", 0.0) == pytest.approx(5.0)
+    validate("schedule", sch)
+    energy = _energy_by_charger(sch)
+    assert energy["a"] == pytest.approx(11.0)
+    assert energy["b"] == pytest.approx(0.0)
+    assert sch.loc[sch.charger_id == "b", "binding_constraint"].tolist() == ["departure"]
+
+
+def test_zero_duration_session_without_energy_produces_no_rows():
+    sch = simulate_hub(_sess([("a", 0, 0, 0.0)]), "h")
+    assert sch.empty
