@@ -1,0 +1,18 @@
+# The energy_kwh column is missing from site_hourly altogether. See docs/stress_scenarios.md.
+name: missing_column
+title: Missing energy_kwh column
+description: site_hourly has no energy_kwh column. The input is unusable, so the run degrades to a stub alert.
+seed: 42
+mutations:
+  - {op: drop_column, column: energy_kwh}
+model: baseline
+expect:
+  degraded: true
+  input_unusable: true
+  model_failure: false
+  fallback_forecast: false
+  input_quality: {}
+  alerts: 1
+  decision_types: [alert]
+  review_entries_min: 1
+  review_reasons_contain: ["missing required columns"]

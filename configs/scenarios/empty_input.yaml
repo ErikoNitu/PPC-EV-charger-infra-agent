@@ -1,0 +1,18 @@
+# site_hourly has zero rows (the header survives, the data does not). See docs/stress_scenarios.md.
+name: empty_input
+title: Empty site_hourly
+description: site_hourly is present but has no rows. The input is unusable, so the run degrades to a stub alert.
+seed: 42
+mutations:
+  - {op: keep_rows, n: 0}
+model: baseline
+expect:
+  degraded: true
+  input_unusable: true
+  model_failure: false
+  fallback_forecast: false
+  input_quality: {}
+  alerts: 1
+  decision_types: [alert]
+  review_entries_min: 1
+  review_reasons_contain: ["no usable rows"]
