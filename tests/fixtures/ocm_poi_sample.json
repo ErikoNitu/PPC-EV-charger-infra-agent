@@ -1,0 +1,10 @@
+[
+  {"ID": 1001, "AddressInfo": {"Title": "Hub Pipera (hand-made fixture)", "Latitude": 44.4400, "Longitude": 26.1000},
+   "OperatorInfo": {"Title": "Electric Blue"},
+   "Connections": [{"PowerKW": 50, "Quantity": 2}, {"PowerKW": 22, "Quantity": 2}]},
+  {"ID": 1002, "AddressInfo": {"Title": "Mall (hand-made fixture)", "Latitude": 44.4500, "Longitude": 26.0800},
+   "OperatorInfo": null,
+   "Connections": [{"PowerKW": 22, "Quantity": null}]},
+  {"ID": 1003, "AddressInfo": {"Title": "Outside bbox (hand-made fixture)", "Latitude": 45.0000, "Longitude": 26.1000},
+   "OperatorInfo": null, "Connections": []}
+]

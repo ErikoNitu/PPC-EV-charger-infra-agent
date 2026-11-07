@@ -181,3 +181,41 @@ sources:
       The official GHSL page offers tile downloads and a single-file product that was not yet published; the
       bucket object above is the file that was verified. The JRC catalogue page returned a WAF rejection to
       the retrieval session. Reading the raster requires rasterio, which is not in project dependencies.
+
+  - id: openchargemap_stations
+    ticket: GRI-11
+    contract: stations
+    module: gridsight/data/fetch_stations.py
+    url: https://api.openchargemap.io/v3/poi
+    docs: https://openchargemap.org/site/develop/api (the reference page did not render in the retrieval session; the endpoint, the boundingbox order and the response field names come from community and third-party descriptions and must be checked on the live run)
+    licence: >-
+      CC BY 4.0 for user-contributed data, per https://openchargemap.org/site/about/terms (read 2026-11-07). Attribution must be visible to the end user. Data from third-party providers is copyright the provider and is not covered by that licence.
+    licence_status: needs-human-confirmation
+    attribution: "Open Charge Map (https://openchargemap.org), data contributed by users under CC BY 4.0, plus the named data provider where the record gives one"
+    auth: OPENCHARGEMAP_KEY environment variable, sent as the X-API-Key header; the source is skipped when it is unset
+    fetcher: gridsight/data/fetch_stations.py
+    output: stations.parquet (source column value openchargemap)
+    retrieval_date: pending   # filled by the data-fetch workflow run
+    row_count: pending
+    sha256: pending
+    status: pending-live-run
+    blocked_reason: >-
+      Needs OPENCHARGEMAP_KEY (human key, ticket GRI-9). Without it the source is skipped and the stations table is OSM only.
+      The third-party provider terms that cover some records need a human check before a public release.
+
+  - id: osm_charging_stations
+    ticket: GRI-11
+    contract: stations
+    module: gridsight/data/fetch_stations.py
+    url: https://overpass-api.de/api/interpreter
+    docs: https://wiki.openstreetmap.org/wiki/Tag:amenity%3Dcharging_station
+    licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
+    fetcher: gridsight/data/fetch_stations.py
+    output: stations.parquet (source column value openstreetmap)
+    retrieval_date: pending   # filled by the data-fetch workflow run
+    row_count: pending
+    sha256: pending
+    status: pending-live-run
+    blocked_reason: >-
+      Overpass is unreachable from the build sandbox, so the live run is left to the data-fetch workflow. Tests run on a hand-made fixture only.
