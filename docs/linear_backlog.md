@@ -1,4 +1,4 @@
-# Linear backlog (import into team GridSight)
+# Linear backlog (imported into team Grid_sight_2026, key GRI; tickets GRI-5 to GRI-41)
 
 Workflow states: Backlog → Ready → In Progress → In Review → Done (+ Blocked). Labels: ws:*, model:haiku|sonnet, P0|P1|P2, data-blocked.
 PRs are opened by agents; a human approves and merges. Create one ticket per row; expand acceptance criteria from the plan.
