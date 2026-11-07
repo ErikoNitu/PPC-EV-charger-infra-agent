@@ -32,7 +32,8 @@ from gridsight.contracts.schemas import validate
 
 LOG = logging.getLogger(__name__)
 
-API_BASE = "https://ev.caltech.edu/api/v1/sessions"
+API_ROOT = "https://ev.caltech.edu/api/v1/"
+API_BASE = API_ROOT + "sessions"
 SITES = ("caltech", "jpl", "office001")  # site ids named in the ACN-Data API documentation
 SITE_CITY = {"caltech": "Pasadena", "jpl": "Pasadena"}  # office001 has no documented city: "Unknown"
 SOURCE = "acn"
@@ -69,11 +70,14 @@ def session_items(payload: dict) -> list[dict]:
 
 
 def next_url(payload: dict, current: str) -> str | None:
-    """Absolute URL of the next page, or None on the last page."""
+    """Absolute URL of the next page, or None on the last page.
+
+    The live API returns hrefs relative to the API root (e.g. `sessions/caltech?page=2`), not to the
+    current URL, so they are resolved against API_ROOT. Resolving against `current` gives a 404."""
     link = (payload.get("_links") or {}).get("next")
     if not link or not link.get("href"):
         return None
-    return urllib.parse.urljoin(current, link["href"])
+    return urllib.parse.urljoin(API_ROOT, link["href"])
 
 
 def _utc(value) -> pd.Timestamp | None:

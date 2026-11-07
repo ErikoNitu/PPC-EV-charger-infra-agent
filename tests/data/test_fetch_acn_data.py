@@ -148,3 +148,12 @@ def test_main_writes_parquet_when_token_is_set(tmp_path, monkeypatch):
 def test_documented_endpoint_only():
     assert acn.API_BASE == "https://ev.caltech.edu/api/v1/sessions"
     assert "/ts" not in acn.API_BASE
+
+
+def test_next_url_resolves_root_relative_href_like_the_live_api():
+    """Verified live: the API returns `sessions/caltech?page=2`, relative to the API root."""
+    payload = {"_links": {"next": {"title": "next page", "href": "sessions/caltech?page=2"}}}
+    assert acn.next_url(payload, "https://ev.caltech.edu/api/v1/sessions/caltech") == (
+        "https://ev.caltech.edu/api/v1/sessions/caltech?page=2"
+    )
+    assert acn.next_url({"_links": {}}, "https://ev.caltech.edu/api/v1/sessions/caltech") is None
