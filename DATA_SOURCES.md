@@ -9,8 +9,9 @@ Downloaded data never goes into git (`data/` is ignored except the manifest and 
 | Data | Source | Licence | Status | Fetcher |
 |---|---|---|---|---|
 | EV charging sessions (training data for Model A, replayed at the hub) | [City of Palo Alto open data](https://data.paloalto.gov/datasets/194693/electric-vehicle-charging-station-usage-july-2011-dec-2020/), 259k sessions 2011–2020 | Portal-wide ODC PDDL (public domain); no dataset-specific licence stated, **needs human confirmation** | verified | `gridsight/data/fetch_palo_alto.py` |
+| Charging stations, Bucharest | [OpenChargeMap](https://openchargemap.org) `/poi` + `/referencedata` (95 stations, retrieved 2026-11-07); de-duplicated against OSM (30 m and compatible operator; 21 duplicates) | CC BY 4.0 for user data; third-party provider records carry their own terms (here CC0 by data sharing agreement), **needs human confirmation** (GRI-54) | verified | `gridsight/data/fetch_stations.py` |
 | Charging stations, Bucharest | [OpenStreetMap](https://www.openstreetmap.org) via Overpass (`amenity=charging_station`) | ODbL 1.0, © OpenStreetMap contributors | verified | `gridsight/data/fetch_stations.py` |
-| Station power imputation | OSM often has no power tag. The stations table never stores 0 kW for a charger: a stated power is `tagged`; socket types without output are `imputed-socket` (typical kW per type); otherwise `default-per-connector` (11 kW). The per-type values and the default are **assumptions, not sourced figures**; the `power_source` column records which applied. Real OpenChargeMap values will take priority once that fetch runs. | n/a (derived) | assumption | `gridsight/data/fetch_stations.py` |
+| Station power imputation | OSM often has no power tag. The stations table never stores 0 kW for a charger: a stated power is `tagged`; socket types without output are `imputed-socket` (typical kW per type); otherwise `default-per-connector` (11 kW). The per-type values and the default are **assumptions, not sourced figures**; the `power_source` column records which applied. OpenChargeMap power takes priority over OSM for matched stations (192 stations, 59% with a stated power). | n/a (derived) | assumption | `gridsight/data/fetch_stations.py` |
 | POIs and roads per H3 cell | OpenStreetMap via Overpass | ODbL 1.0, © OpenStreetMap contributors | verified | `gridsight/data/fetch_osm_poi_roads.py` |
 | Population per H3 cell | [GHSL GHS-POP R2023A](https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php), JRC (AWS open data bucket) | CC BY 4.0 | verified (remote window read matches the full checksum-verified run) | `gridsight/data/fetch_population_ghsl.py` |
 | Weather (Palo Alto and Bucharest) | [Open-Meteo historical API](https://open-meteo.com/en/docs/historical-weather-api) | CC BY 4.0, attribution required | verified | `gridsight/data/weather.py` via `fetch_palo_alto.py` / `fetch_city_series.py` |
@@ -23,7 +24,6 @@ Downloaded data never goes into git (`data/` is ignored except the manifest and 
 | Data | Why |
 |---|---|
 | ACN-Data sessions (Caltech/JPL) | Needs a free API token (`ACN_DATA_TOKEN`); licence not stated, asks to cite the paper. Fetcher ready: `fetch_acn_data.py`. |
-| OpenChargeMap stations | Needs `OPENCHARGEMAP_KEY`; third-party records need a licence check. Without it the stations table is OSM only. |
 | ENTSO-E day-ahead prices | Needs `ENTSOE_API_TOKEN`; endpoint not yet verified. OPCOM is used instead. |
 | Boulder, Dundee sessions | No verified download endpoint (Boulder) or no licence (Dundee). |
 
