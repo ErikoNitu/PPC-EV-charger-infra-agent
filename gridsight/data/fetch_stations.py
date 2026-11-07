@@ -11,9 +11,17 @@ Sources:
 Records: data/manifest.yaml.
 
 Output (`--out DIR/stations.parquet`): station_id, city, lat, lon, max_power_kw, n_connectors, operator,
-source. Stations inside the city bbox only. When an OSM charger lies within DEDUP_RADIUS_M of an
-OpenChargeMap station, the OSM copy is dropped (OpenChargeMap wins). `max_power_kw` is 0.0 when no
-source states a power; `n_connectors` falls back to 1 when no connector count is tagged.
+source, power_source. Stations inside the city bbox only. When an OSM charger lies within DEDUP_RADIUS_M of an
+OpenChargeMap station, the OSM copy is dropped (OpenChargeMap wins). `n_connectors` falls back to 1 when no
+connector count is tagged.
+
+`max_power_kw` is never 0 for a real charger (an unknown power used to be written as 0.0, which made the
+planner see no competition). `power_source` records how it was obtained, in this order:
+- `tagged`: a stated power (OSM `socket:*:output` or `charging_station:output`; OpenChargeMap PowerKW).
+- `imputed-socket`: OSM `socket:<type>` tags without an output; the highest TYPICAL_SOCKET_KW of the types present.
+- `default-per-connector`: nothing usable; DEFAULT_CONNECTOR_KW.
+TYPICAL_SOCKET_KW and DEFAULT_CONNECTOR_KW are team assumptions, not sourced figures. `power_source` is an extra
+column outside the `stations` contract (the validator accepts extra columns).
 
 The HTTP clients are injectable so the tests run on fixtures without network.
 """
@@ -43,7 +51,15 @@ USER_AGENT = "gridsight-hackathon/0.1 (data-fetch workflow)"
 OUT_NAME = "stations.parquet"
 OCM_MAX_RESULTS = 5000
 DEDUP_RADIUS_M = 30.0
-COLUMNS = ["station_id", "city", "lat", "lon", "max_power_kw", "n_connectors", "operator", "source"]
+COLUMNS = ["station_id", "city", "lat", "lon", "max_power_kw", "n_connectors", "operator", "source",
+           "power_source"]
+
+# ASSUMPTION (not a sourced figure): typical rated power per socket type, used only when OSM names the
+# socket types but states no output. Deliberately round numbers for common Romanian public chargers.
+TYPICAL_SOCKET_KW = {"type2": 22.0, "type2_cable": 22.0, "type2_combo": 50.0, "chademo": 50.0,
+                     "type1_combo": 50.0, "tesla_supercharger": 120.0, "tesla_supercharger_ccs": 120.0}
+# ASSUMPTION: per-connector power when nothing is tagged at all (a mid AC charger).
+DEFAULT_CONNECTOR_KW = 11.0
 
 OcmClient = Callable[[dict, str], list]  # (params, api_key) -> list of POI dicts
 OverpassClient = Callable[[str], dict]  # (overpass query) -> Overpass JSON
@@ -92,10 +108,11 @@ def parse_ocm(pois: list, city: str, bbox) -> list[dict]:
         conns = poi.get("Connections") or []
         n_conn = sum(int(c.get("Quantity") or 1) for c in conns) if conns else 1
         power = max((float(c.get("PowerKW") or 0.0) for c in conns), default=0.0)
+        power, how = (power, "tagged") if power > 0 else (DEFAULT_CONNECTOR_KW, "default-per-connector")
         operator = (poi.get("OperatorInfo") or {}).get("Title") or None
         rows.append({"station_id": f"ocm:{poi['ID']}", "city": city, "lat": float(lat), "lon": float(lon),
                      "max_power_kw": power, "n_connectors": max(n_conn, 1), "operator": operator,
-                     "source": "openchargemap"})
+                     "source": "openchargemap", "power_source": how})
     return rows
 
 
@@ -108,9 +125,18 @@ def _osm_connectors(tags: dict) -> int:
     return max(sum(counts), 1)
 
 
-def _osm_power_kw(tags: dict) -> float:
-    vals = [parse_power_kw(v) for k, v in tags.items() if k.startswith("socket:") and k.endswith(":output")]
-    return max((v for v in vals if v is not None), default=0.0)
+def _osm_power_kw(tags: dict) -> tuple[float, str]:
+    """(max power kW per connector, power_source). Never 0: see the module docstring for the order."""
+    keys = [k for k in tags if k.startswith("socket:") and k.endswith(":output")] + ["charging_station:output"]
+    vals = [parse_power_kw(tags[k]) for k in keys if k in tags]
+    vals = [v for v in vals if v]
+    if vals:
+        return max(vals), "tagged"
+    types = [k.split(":")[1] for k in tags if _SOCKET_COUNT.fullmatch(k) and str(tags[k]).strip() != "no"]
+    typical = [TYPICAL_SOCKET_KW[t] for t in types if t in TYPICAL_SOCKET_KW]
+    if typical:
+        return max(typical), "imputed-socket"
+    return DEFAULT_CONNECTOR_KW, "default-per-connector"
 
 
 def parse_osm(elements: list, city: str, bbox) -> list[dict]:
@@ -127,10 +153,11 @@ def parse_osm(elements: list, city: str, bbox) -> list[dict]:
             continue
         if not _inside(bbox, lat, lon):
             continue
+        power, how = _osm_power_kw(tags)
         rows.append({"station_id": f"osm:{el['type']}/{el['id']}", "city": city, "lat": float(lat),
-                     "lon": float(lon), "max_power_kw": _osm_power_kw(tags),
+                     "lon": float(lon), "max_power_kw": power,
                      "n_connectors": _osm_connectors(tags), "operator": tags.get("operator") or None,
-                     "source": "openstreetmap"})
+                     "source": "openstreetmap", "power_source": how})
     return rows
 
 
@@ -147,7 +174,8 @@ def drop_duplicates(osm_rows: list[dict], ocm_rows: list[dict], radius_m: float 
 def to_frame(rows: list[dict]) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=COLUMNS)
     return df.astype({"station_id": "object", "city": "object", "lat": "float64", "lon": "float64",
-                      "max_power_kw": "float64", "n_connectors": "int64", "source": "object"})
+                      "max_power_kw": "float64", "n_connectors": "int64", "source": "object",
+                      "power_source": "object"})
 
 
 def _cached(cache_dir: Path | None, name: str, produce: Callable[[], object]):
