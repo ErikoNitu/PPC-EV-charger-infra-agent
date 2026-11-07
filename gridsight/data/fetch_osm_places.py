@@ -22,8 +22,7 @@ import h3
 import pandas as pd
 import yaml
 
-from gridsight.data.fetch_osm_poi_roads import (OVERPASS_URL, Client, _haversine_m, _point, cells_for_bbox,
-                                                http_client)
+from gridsight.data.fetch_osm_poi_roads import OVERPASS_URL, Client, _haversine_m, _point, cells_for_bbox, http_client
 
 OUT_NAME = "osm_places.parquet"
 PLACE_KINDS = ("suburb", "neighbourhood", "quarter")
