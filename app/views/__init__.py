@@ -28,6 +28,15 @@ class Ctx:
         return self.run_meta.get("mode") == "real"
 
 
+SYNTHETIC_BANNER = ("Synthetic results: this run used demo inputs, not real data. "
+                    "To replace them, run `make data FETCH=1 && make train && make eval`.")
+
+
+def synthetic_banner(ctx: Ctx) -> str | None:
+    """Banner text shown on every page unless the loaded run is a real-data run (run_meta mode 'real')."""
+    return None if ctx.real else SYNTHETIC_BANNER
+
+
 def load_ctx() -> Ctx:
     out = data.output_dir()
     sa, err = None, None

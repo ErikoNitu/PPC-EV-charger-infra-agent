@@ -13,7 +13,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import theme  # noqa: E402
-from app.views import investment_view, load_ctx, log_view, map_view, operations_view  # noqa: E402
+from app.views import investment_view, load_ctx, log_view, map_view, operations_view, synthetic_banner  # noqa: E402
 
 PAGES = {"Map": map_view, "Investment": investment_view, "Operations": operations_view, "Agent log": log_view}
 REAL_DATA = Path("data/processed")
@@ -54,6 +54,9 @@ def main() -> None:
     theme.inject()
     ctx = load_ctx()
     page = _topbar(ctx)
+    banner = synthetic_banner(ctx)
+    if banner:
+        st.warning(banner)
     PAGES[page].render(ctx)
 
 
