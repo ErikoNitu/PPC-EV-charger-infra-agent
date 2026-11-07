@@ -28,13 +28,13 @@ def _ts(s: str) -> pd.Timestamp:
     return pd.Timestamp(s, tz="UTC")
 
 
-def tune(sh, wx, splits, seed, grid=GRID) -> tuple[dict, pd.DataFrame]:
+def tune(sh, wx, splits, seed, grid=GRID, features: str = "base") -> tuple[dict, pd.DataFrame]:
     """Pick params by mean validation pinball loss (models fit on train rows only)."""
     best, best_score, table = None, np.inf, []
-    frame = LGBMQuantile.training_frame(sh, wx, _ts(splits["val"][0]))
+    frame = LGBMQuantile.training_frame(sh, wx, _ts(splits["val"][0]), features == "calendar")
     for vals in itertools.product(*grid.values()):
         params = dict(zip(grid, vals))
-        m = LGBMQuantile(params, seed=seed)
+        m = LGBMQuantile(params, seed=seed, features=features)
         m.fit(sh, wx, train_end=_ts(splits["val"][0]), frame=frame)
         m.update_history(sh, wx)
         r = evaluate({"lgbm": m}, sh, splits, "val").loc["lgbm"]
