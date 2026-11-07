@@ -1,11 +1,11 @@
 # Operations: LP controller vs baselines (generated)
 
-## Pipeline run (real sessions transplanted to the Bucharest hub, synthetic transformer)
+## Pipeline run (real sessions transplanted to the Bucharest hub, assumed transformer rating)
 
 | controller | energy_delivered_kwh | requests_fully_met_share | energy_cost_eur | peak_demand_kw | transformer_overload_hours | voltage_violation_hours | max_loading_pct | pv_self_consumption_share |
 |---|---|---|---|---|---|---|---|---|
-| uncontrolled | 282.6 | 1 | 11.93 | 52.8 | 0 | 0 | 61.08 | 0.8881 |
-| lp_p90 | 282.6 | 1 | 11.01 | 59.4 | 0 | 0 | 63.06 | 0.8693 |
+| uncontrolled | 282.6 | 1 | 31.08 | 52.8 | 0 | 0 | 61.08 | 0.8881 |
+| lp_p90 | 282.6 | 1 | 31.08 | 52.8 | 0 | 0 | 61.08 | 0.8881 |
 
 ## Synthetic stress case (small transformer, `python -m gridsight.ops.compare`)
 
