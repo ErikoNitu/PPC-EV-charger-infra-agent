@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from gridsight.agent.decision_log import DecisionLog
-from gridsight.contracts.schemas import ContractError, validate
+from gridsight.contracts.schemas import CONTRACTS, ContractError, validate
 
 TS = pd.Timestamp("2025-06-12 06:00", tz="UTC")
 
@@ -94,10 +94,23 @@ def test_recording_does_not_touch_earlier_rows():
     assert first == "d0000"
 
 
-# --- known defect, tracked in GRI-42 -------------------------------------------------------
+# --- empty log (GRI-42) --------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-42: an empty DecisionLog cannot be turned into a frame or written")
-def test_empty_log_gives_an_empty_conforming_frame(tmp_path):
+def test_empty_log_gives_an_empty_conforming_frame():
     df = DecisionLog().to_frame()
     assert df.empty
     validate("decision_record", df)
+
+
+def test_empty_log_frame_has_the_decision_record_columns():
+    df = DecisionLog().to_frame()
+    assert list(df.columns) == list(CONTRACTS["decision_record"][0])
+
+
+def test_empty_log_write_produces_a_valid_empty_json_file(tmp_path):
+    p = tmp_path / "decision_log.json"
+    written = DecisionLog().write(p)
+    assert written.empty
+    assert json.loads(p.read_text()) == []
+    back = pd.read_json(p, orient="records")
+    assert back.empty

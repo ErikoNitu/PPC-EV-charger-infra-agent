@@ -86,9 +86,8 @@ def test_report_states_that_the_data_is_synthetic(tmp_path):
     assert "SYNTHETIC" in p.read_text()
 
 
-# --- known defect, tracked in GRI-42 -------------------------------------------------------
+# --- empty decisions frame (GRI-42) --------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-42: write_report fails on an empty decisions frame")
 def test_report_with_no_decisions_is_written(tmp_path):
     p = tmp_path / "report.md"
     write_report("bucharest", "2025-06-12", pd.DataFrame(), [], p)
