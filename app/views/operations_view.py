@@ -116,7 +116,8 @@ def render(ctx: Ctx) -> None:
     with h1:
         md('<h2 style="margin:0">Smart charging · next 24 h</h2>')
         chips = [f"Hub {meta['hub_id']} (replayed in Bucharest)", f"{meta['n_chargers']}× AC {meta['charger_kw']:g} kW",
-                 f"PV {meta['pv_kwp']:g} kWp", f"Transformer {tl} · {meta['rated_kva']:.0f} kVA (assumed rating)",
+                 f"PV {meta['pv_kwp']:g} kWp", f"Transformer {tl} · {meta['rated_kva']:.0f} kVA (synthetic"
+                 + (f", demo-sized: zone rule {meta['catalog_kva']:.0f} kVA)" if meta.get("rating_synthetic_demo") else ")"),
                  "Battery: off (P2)"]
         md('<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 10px">' +
            "".join(f'<span class="gs-pill muted" style="font-weight:500">{esc(c)}</span>' for c in chips) + "</div>")

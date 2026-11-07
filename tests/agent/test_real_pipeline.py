@@ -5,6 +5,7 @@ All fixtures are small and built inline; no network, no files outside tmp_path.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import h3
 import numpy as np
@@ -137,6 +138,9 @@ def test_run_real_path_writes_ops_outputs(tmp_path):
     assert set(k.index) == {"uncontrolled", "lp_p90"}
     assert k.loc["lp_p90", "energy_delivered_kwh"] == pytest.approx(48.0, rel=1e-3)
     assert k.loc["lp_p90", "energy_cost_eur"] <= k.loc["uncontrolled", "energy_cost_eur"] + 1e-9
+    meta = json.loads((out / "ops_meta.json").read_text())      # GRI-55: demo-sized synthetic hub transformer
+    assert meta["rated_kva"] == rd.HUB_DEMO_KVA and meta["rating_synthetic_demo"] and meta["catalog_kva"] in rd.RATINGS_KVA
+    assert rd.load_real_inputs(_processed(tmp_path / "again"), "2025-06-12")["grid_zones"].rated_kva.isin(rd.RATINGS_KVA).all()
     sched = pd.read_csv(out / "schedule.csv")
     assert "stub" not in set(sched.binding_constraint)
     report = (out / "report.md").read_text()
@@ -162,3 +166,18 @@ def test_run_real_path_writes_cell_names_and_report_uses_them(tmp_path):
     (d / "osm_places.parquet").unlink()
     run("bucharest", "2025-06-12", out2, data_dir=d, model_dir=tmp_path / "no_model")
     assert not (out2 / "cell_names.csv").exists()
+
+
+@pytest.mark.skipif(not Path("data/processed/sessions_palo_alto.parquet").exists(), reason="real data not fetched")
+def test_demo_day_grid_binds_on_real_sessions():
+    """GRI-55: default demo day, real Palo Alto sessions: uncontrolled overloads the hub transformer, the LP does not."""
+    from gridsight.agent.operations import operate_hub
+
+    d = rd.load_real_inputs("data/processed", "2025-06-12")
+    ts = pd.date_range("2025-06-12", periods=24, freq="h", tz="UTC")
+    fc = pd.DataFrame({"entity_id": d["ops"].hub_site, "ts": ts, "p90": 8.0})
+    res = operate_hub(d["ops"], d["grid_zones"], d["prices"], d["pv_profile"], fc, ts)
+    k = res.kpis
+    assert k.loc["uncontrolled", "transformer_overload_hours"] > 0 and k.loc["lp_p90", "transformer_overload_hours"] == 0
+    assert k.loc["lp_p90", "requests_fully_met_share"] == 1.0
+    assert d["ops"].analogue_date <= pd.Timestamp("2019-09-30", tz="UTC")

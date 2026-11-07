@@ -17,6 +17,8 @@ sources:
       format: json
       row_count: 168
       sha256: 09156811af17cf974822e618c64e51dec1fd9ef10d8cc3fa42bdd231dcb5d051
+    licence_status: cleared-redistributable-with-attribution   # GRI-54
+    licence_check: {retrieved: "2026-11-07", page: https://open-meteo.com/en/terms, text: 'CC-BY 4.0 for API data; "You may only use the free API services for non-commercial purposes." No explicit statement on redistributing data; CC BY 4.0 allows it with attribution. The separate /en/licence page was not read.', attribution: "Weather data by Open-Meteo.com (CC BY 4.0)"}
     notes: No API key needed for non-commercial use per the terms page reviewed; the docs page is silent on the key.
 
   - id: pvgis_seriescalc_pv
@@ -25,11 +27,18 @@ sources:
     module: gridsight/data/pvgis.py
     url: https://re.jrc.ec.europa.eu/api/v5_3/seriescalc
     docs: https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/api-non-interactive-service_en
-    licence: Reuse under the Commission reuse policy (Decision 2011/833/EU), per https://joint-research-centre.ec.europa.eu/about-us/service-standards-and-principles/data-policy_en; attribution "PVGIS (c) European Union". Exact licence string not stated on the pages checked.
+    licence: >-
+      No named licence (not CC BY). Exact text on the JRC PVGIS data download page
+      (https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/pvgis-data-download_en,
+      read 2026-11-07): "The data in the sections below are free for public use if the source is acknowledged
+      (PVGIS (c) European Communities, 2001-2026)". Legal basis: Commission Decision 2011/833/EU Art. 6
+      (https://eur-lex.europa.eu/eli/dec/2011/833/oj): reuse "without application" and "without restrictions"; permitted
+      conditions include crediting the source and not altering the original meaning.
+    attribution: "PVGIS (c) European Communities, 2001-2026 (EU Joint Research Centre)"
     retrieved: "2026-11-07"
     status: verified-sample
     local_run: {module: gridsight/data/fetch_city_series.py, output: pv_profile_bucharest.parquet, year: 2023, row_count: 8760, sha256: 7d2729b50d2c353f8a1e3e4b4e879c226d0de94c390418686d25fba434584aa8}
-    licence_status: needs-human-confirmation
+    licence_status: cleared-redistributable   # GRI-54: free for public use with acknowledgement. The page covers the downloadable data sections; the seriescalc API output is the same product but the page does not mention the API by name.
     verified_sample:
       request: "lat=44.44&lon=26.10&startyear=2020&endyear=2020&pvcalculation=1&peakpower=1&loss=14&outputformat=csv"
       format: csv (PVGIS-SARAH3 radiation database, as reported in the file header)
@@ -45,12 +54,13 @@ sources:
     docs: https://opcom.ro/anunturi-stiri-pp/en/1 (announcement 02.12.2022 gives the DAM PIP CSV link)
     licence: OPCOM disclaimer (https://opcom.ro/disclaimer/133/en). Non-commercial use only, internal company use only, must cite OPCOM, no public display or media use. Redistribution is not covered.
     retrieved: "2026-11-07"
-    status: licence-review
+    status: internal-only-excluded-from-releases   # GRI-54: decision recorded, never in a public release
+    licence_status: internal-use-only
     local_run: {module: gridsight/data/fetch_city_series.py --with-opcom, output: prices_opcom.parquet, range: [2024-01-01, 2025-12-31], row_count: 24171, sha256: 7e19b70569007b49f9a0c6e94e9bedbe2f5e932f2137456f0ac69b189f9a5fad, note: "15-minute intervals from Oct 2025; internal use only, not in public releases"}
-    blocked_reason: >-
-      Publishing prices in the data-vN GitHub release (D8) would be public redistribution, which the disclaimer
-      does not allow. Human decision needed before any release includes OPCOM prices. Fetching for internal
-      use is unaffected.
+    release_policy: >-
+      GRI-54: OPCOM prices stay out of every public release, demo output and slide. The data-fetch workflow passes
+      WITH_OPCOM=0 (.github/workflows/data-fetch.yml), which sets GRIDSIGHT_WITH_OPCOM=0. Local fetching for internal
+      use is unaffected. Disclaimer page itself not re-read in GRI-54; the terms above come from the earlier GRI-14 review.
     verified_sample:
       request: "delivery day 2025-01-02, language en"
       format: csv
@@ -89,6 +99,8 @@ sources:
       plus the containing Sector boundary. Side table (h3_id, neighbourhood, sector, name), not a contract table.
     url: https://overpass-api.de/api/interpreter
     licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    licence_status: cleared-redistributable-with-attribution   # GRI-54: ODbL, share-alike on the derived table
+    attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
     fetcher: gridsight/data/fetch_osm_places.py
     output: osm_places.parquet
     retrieval_date: "2026-11-07"   # local run, Bucharest bbox from configs/default.yaml, H3 res 8; raw answers cached in data/raw/osm
@@ -130,7 +142,15 @@ sources:
       The City of Palo Alto portal footer marks its material as open data under the Open Data Commons PDDL
       (http://opendatacommons.org/licenses/pddl/). The dataset page and the ORNL mirror state no dataset-specific
       licence ("No license, or terms of use, asserted by data producer").
-    licence_status: needs-human-confirmation
+    licence_status: cleared-redistributable   # GRI-54, 2026-11-07
+    licence_check:   # GRI-54
+      retrieved: "2026-11-07"
+      page: https://data.paloalto.gov/datasets/194693/electric-vehicle-charging-station-usage-july-2011-dec-2020/
+      evidence: 'Dataset page carries an Open Data Commons PDDL badge; footer reads "This material is Data" and links to http://opendatacommons.org/licenses/pddl/ . The linked licence text is the Open Data Commons Public Domain Dedication and License (PDDL) v1.0 (https://opendatacommons.org/licenses/pddl/1-0/): "there are no restrictions or requirements placed on the recipient by this document" (no attribution needed).'
+      decision: >-
+        Use and redistribution allowed on the portal-wide PDDL. The dataset page asserts no dataset-specific terms
+        that contradict it. A dedicated terms page (data.paloalto.gov/pages/terms) returned HTTP 404, so none was cited.
+        Residual risk: the licence is asserted by the portal, not per dataset. Courtesy credit: City of Palo Alto open data portal.
     retrieved: "2026-11-07"
     status: verified-full-source
     source_file:
@@ -176,10 +196,11 @@ sources:
     docs: https://data.dundeecity.gov.uk/datasets/80df5f177b8c4a94b2bc692835801e8e   # 2023 dataset page
     licence: unclear. The 2024 dataset page reads "No License Provided. Request permission to use"; the 2023 licence was not visible.
     retrieved: "2026-11-07"
-    status: licence-review
+    status: excluded
+    licence_status: excluded-requires-permission
     blocked_reason: >-
-      Licence unclear: publishing or redistributing Dundee data needs permission from the council until a licence is
-      confirmed. The CSV download link and field list were not verified, so no fetcher was written. Human decision needed.
+      GRI-54 decision: excluded. Using it needs a permission request to the council, and the project does not make
+      permission requests (GRI-59 cancelled). Not fetched, not released. No fetcher was written.
     verified_sample: null
 
   - name: ghsl_population_ghs_pop_r2023a
@@ -224,9 +245,26 @@ sources:
     url: https://api.openchargemap.io/v3/poi
     docs: https://openchargemap.org/site/develop/api (endpoint /poi plus /referencedata for operator names; the boundingbox order and the response fields were checked on the live run of GRI-57)
     licence: >-
-      CC BY 4.0 for user-contributed data, per https://openchargemap.org/site/about/terms (read 2026-11-07). Attribution must be visible to the end user. Data from third-party providers is copyright the provider and is not covered by that licence. The 95 Bucharest records come from three data providers whose referencedata licence text is open: Open Charge Map Contributors (77, CC BY 4.0), Voltrelli (16, "CC0 by data sharing agreement") and EV PLUG (2, "CC0 by data sharing agreement").
-    licence_status: needs-human-confirmation   # GRI-54
-    attribution: "Open Charge Map (https://openchargemap.org), data contributed by users under CC BY 4.0, plus the named data provider where the record gives one"
+      CC BY 4.0 for user-contributed data, per https://openchargemap.org/site/about/terms (read 2026-11-07). Attribution must be visible to the end user. Data from third-party providers is copyright the provider and is not covered by that licence. The 95 Bucharest records come from three providers: Open Charge Map Contributors (77, CC BY 4.0), Voltrelli (16) and EV PLUG (2), both "CC0 by data sharing agreement" per the referencedata licence text.
+    licence_status: cleared-redistributable-with-attribution   # GRI-54
+    licence_check:   # GRI-54
+      retrieved: "2026-11-07"
+      page: https://openchargemap.org/site/about/terms
+      user_data: 'User-contributed data "is licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0)".'
+      third_party: >-
+        "Data imported from 3rd party Data Providers is copyright the original Data Provider in each case" and
+        "is not provided under the same terms as the user-contributed data". OCM says it tries "to only import data
+        which has a formal and compatible Open Data license". Using the API/data requires showing the appropriate Data
+        Provider attribution and licence terms "in a way which is visible the end user".
+      providers_seen: >-
+        From the GRI-57 live run (not re-verified in GRI-54; the provider terms below are as reported by OCM's own
+        licence labels and were not independently checked at the providers): Open Charge Map Contributors (CC BY 4.0,
+        77 records), Voltrelli (16, "CC0 by data sharing agreement"), EV PLUG (2, "CC0 by data sharing agreement").
+      decision: >-
+        Redistribution allowed with attribution. Release notes, README and the dashboard must credit Open Charge Map
+        and its contributors under CC BY 4.0 and name the data providers (Voltrelli, EV PLUG). Re-check the provider
+        list if the fetch is re-run, since new providers may carry other terms.
+    attribution: "Open Charge Map (https://openchargemap.org), data contributed by users under CC BY 4.0, plus the named data provider where the record gives one (Voltrelli, EV PLUG: CC0 by data sharing agreement)"
     auth: OPENCHARGEMAP_KEY environment variable, sent as the X-API-Key header; the source is skipped when it is unset
     fetcher: gridsight/data/fetch_stations.py
     output: stations.parquet (source column value openchargemap)
@@ -245,7 +283,7 @@ sources:
       if OCM has none and the OSM duplicate states one, power_source is tagged-osm (0 cases in this run).
       OSM rows that sit near each other (27 pairs within 30 m) are separate nodes and are not merged here.
     blocked_reason: >-
-      Licence only: third-party provider terms that cover some records need a human check before a public release (GRI-54).
+      None. Licence cleared with attribution in GRI-54 (see licence_check); the live run is done (GRI-57).
 
   - id: osm_charging_stations
     ticket: GRI-11
