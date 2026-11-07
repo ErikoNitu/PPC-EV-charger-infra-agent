@@ -109,3 +109,17 @@ def test_main_present_outputs_skip_generation(tmp_path, monkeypatch):
     monkeypatch.setattr(po.subprocess, "run", _fake_run(calls))
     assert po.main() == 0
     assert calls == []
+
+
+def test_prepare_custom_output_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "custom"
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    calls = []
+    monkeypatch.setattr(po.subprocess, "run", _fake_run(calls))
+    assert po.main() == 0
+    cmd = calls[0]
+    assert cmd[cmd.index("--output-dir") + 1] == str(out)
+    assert cmd[cmd.index("--out") + 1] == str(out / "site_assessment.parquet")
+    _touch(out, po.REQUIRED)
+    assert po.main() == 0 and len(calls) == 1

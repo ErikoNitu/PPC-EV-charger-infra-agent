@@ -1,8 +1,10 @@
 """Loading and reshaping of pipeline outputs for the UI. No scoring or finance logic lives here."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import h3
@@ -16,7 +18,7 @@ REVIEW_KEYS = {"decision_id", "entity_id", "reasons", "confidence"}
 
 
 def site_assessment_path() -> Path:
-    return Path(os.environ.get("GRIDSIGHT_SITE_ASSESSMENT", DEFAULT_PATH))
+    return Path(os.environ.get("GRIDSIGHT_SITE_ASSESSMENT", output_dir() / "site_assessment.parquet"))
 
 
 def output_dir() -> Path:
@@ -53,9 +55,9 @@ def load_site_assessment(path: str | Path | None = None) -> pd.DataFrame:
     return df
 
 
-def load_schedule(directory: str | Path | None = None) -> pd.DataFrame:
+def load_schedule(directory: str | Path | None = None, name: str = "schedule.csv") -> pd.DataFrame:
     """`schedule.csv` written by `gridsight.run`, validated against the `schedule` contract."""
-    p = Path(directory or output_dir()) / "schedule.csv"
+    p = Path(directory or output_dir()) / name
     df = _read_table(p)
     if df.empty:
         return df
@@ -209,14 +211,102 @@ def actions_path(directory: str | Path | None = None) -> Path:
     return Path(directory or output_dir()) / "human_actions.json"
 
 
-def load_actions(directory: str | Path | None = None) -> list[dict]:
+def run_id(directory: str | Path | None = None) -> str:
+    """Scope human decisions to one run; pipeline decision ids restart at d0000 each run."""
+    base = Path(directory or output_dir())
+    meta = read_json("run_meta.json", base, {}) or {}
+    if meta.get("started"):
+        return str(meta["started"])
+    log = base / "decision_log.json"
+    return hashlib.sha256(log.read_bytes()).hexdigest() if log.exists() else "unversioned"
+
+
+def load_actions(directory: str | Path | None = None, *, current_run: bool = True) -> list[dict]:
     p = actions_path(directory)
-    return json.loads(p.read_text()) if p.exists() else []
+    entries = json.loads(p.read_text()) if p.exists() else []
+    if current_run:
+        identity = run_id(directory)
+        entries = [a for a in entries if a.get("run_id") == identity]
+    return entries
 
 
-def record_action(subject: str, action: str, directory: str | Path | None = None) -> dict:
+def record_action(subject: str, action: str, directory: str | Path | None = None, *, details: dict | None = None) -> dict:
     """Append a human decision (review queue / candidate site) to human_actions.json next to the run outputs."""
-    entry = {"ts": pd.Timestamp.now(tz="UTC").isoformat(), "subject": subject, "action": action}
-    entries = load_actions(directory) + [entry]
-    actions_path(directory).write_text(json.dumps(entries, indent=2))
+    import fcntl
+
+    path = actions_path(directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"ts": pd.Timestamp.now(tz="UTC").isoformat(), "subject": subject, "action": action,
+             "run_id": run_id(directory), "details": details or {}}
+    # Serialize concurrent sessions and replace atomically so readers never see half a JSON document.
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        entries = load_actions(directory, current_run=False) + [entry]
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+            temporary = Path(tmp.name)
+            try:
+                json.dump(entries, tmp, indent=2, allow_nan=False)
+                tmp.close()
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
     return entry
+
+
+def planned_sites(directory: str | Path | None = None) -> list[tuple[str, str]]:
+    """Latest manually chosen charger per cell, for the current run."""
+    chosen = {}
+    for entry in load_actions(directory):
+        parts = entry["subject"].split(":")
+        if len(parts) != 3 or parts[0] != "site":
+            continue
+        _, cid, ctype = parts
+        if entry["action"] == "add_to_plan":
+            chosen[cid] = ctype
+        elif entry["action"] == "remove_from_plan":
+            chosen.pop(cid, None)
+    return list(chosen.items())
+
+
+def resolved_reviews(directory: str | Path | None = None) -> dict[str, str]:
+    """Latest review disposition; sending a candidate again reopens its review."""
+    resolved = {}
+    for entry in load_actions(directory):
+        if entry["action"] in {"accepted", "overridden"}:
+            resolved[entry["subject"]] = entry["action"]
+        elif entry["action"] == "send_to_review":
+            resolved.pop("review:manual:" + entry["subject"].removeprefix("site:"), None)
+    return resolved
+
+
+def load_review_state(directory: str | Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Combine pipeline review items with candidate reviews requested from the map."""
+    manual = {a["subject"]: a for a in load_actions(directory) if a["action"] == "send_to_review"}
+    try:
+        dec = load_decision_log(directory)
+    except FileNotFoundError:
+        if not manual:
+            raise
+        dec = pd.DataFrame(columns=list(CONTRACTS["decision_record"][0]))
+    try:
+        queue = load_review_queue(directory)
+    except FileNotFoundError:
+        if not dec.empty:
+            raise
+        queue = pd.DataFrame(columns=sorted(REVIEW_KEYS))
+    records, entries = [], []
+    for subject, a in manual.items():
+        _, cid, ctype = subject.split(":", 2)
+        did = f"manual:{cid}:{ctype}"
+        details = a.get("details", {})
+        confidence = float(details.get("confidence", 0.0))
+        reason = "Candidate sent to human review from the map"
+        records.append(dict(decision_id=did, ts=pd.Timestamp(a["ts"]), type="site",
+                            action=f"review {ctype} at {cid}", input_refs=json.dumps([f"site_assessment:{cid}:{ctype}"]),
+                            forecast_refs="[]", binding_constraint="human_review", confidence=confidence,
+                            status="human_review", explanation=json.dumps({"reason": reason, **details})))
+        entries.append(dict(decision_id=did, entity_id=cid, reasons=[reason], confidence=confidence))
+    if records:
+        dec = pd.concat([dec, pd.DataFrame(records)], ignore_index=True) if len(dec) else pd.DataFrame(records)
+        queue = pd.concat([queue, pd.DataFrame(entries)], ignore_index=True) if len(queue) else pd.DataFrame(entries)
+    return dec, queue
