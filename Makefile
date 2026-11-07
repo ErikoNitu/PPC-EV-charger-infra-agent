@@ -11,11 +11,9 @@ eval:
 	@echo "eval: not implemented yet"
 run:
 	$(PY) -m gridsight.run --city bucharest --date 2025-06-12
-app:
-	@echo "app: not implemented yet"
-stress:      ## make stress SCENARIO=<name>: run one bad/missing-data scenario (see --list)
-	@test -n "$(SCENARIO)" || { echo "usage: make stress SCENARIO=<name>  (names: $(PY) -m gridsight.stress --list)"; exit 2; }
-	$(PY) -m gridsight.stress $(SCENARIO)
+app:         ## make app: Streamlit UI; creates synthetic demo output first if outputs/site_assessment.parquet is missing
+	@test -f outputs/site_assessment.parquet || $(PY) -m app.demo_outputs
+	$(PY) -m streamlit run app/main.py
 test:
 	$(PY) -m pytest -q
 check:

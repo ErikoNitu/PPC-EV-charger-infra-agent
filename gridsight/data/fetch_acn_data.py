@@ -120,8 +120,12 @@ def to_sessions(items: list[dict], site_id: str) -> pd.DataFrame:
     return df
 
 
-def fetch_site(site_id: str, token: str, client: Client = http_client, cache_dir: Path | None = None) -> pd.DataFrame:
-    """Follow every page of one site's session list and return its `sessions` rows."""
+def fetch_site(site_id: str, token: str, client: Client | None = None, cache_dir: Path | None = None) -> pd.DataFrame:
+    """Follow every page of one site's session list and return its `sessions` rows.
+
+    `client` defaults to the module-level `http_client`, looked up at call time so patches apply.
+    """
+    client = client or http_client
     url = f"{API_BASE}/{site_id}"
     items: list[dict] = []
     seen: set[str] = set()
@@ -146,7 +150,7 @@ def fetch_site(site_id: str, token: str, client: Client = http_client, cache_dir
 
 
 def fetch_sessions(
-    sites=SITES, token: str = "", client: Client = http_client, cache_dir: Path | None = None
+    sites=SITES, token: str = "", client: Client | None = None, cache_dir: Path | None = None
 ) -> pd.DataFrame:
     """All configured ACN-Data sites as one validated `sessions` table."""
     frames = [fetch_site(site, token, client=client, cache_dir=cache_dir) for site in sites]
