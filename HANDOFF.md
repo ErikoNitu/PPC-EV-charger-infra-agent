@@ -58,9 +58,9 @@ For the next developer, human or agent. Scope: [GridSight_revised.md](GridSight_
    Same for the planning budget (100k), max sites (3) and spacing (600 m) in `agent/investment.py` / `planning/portfolio.py`.
 2. **Human-review threshold** `confidence.max_interval_width_ratio: 1.5` was set on synthetic data. Real hourly
    site forecasts have an energy-weighted (P90−P10)/P50 of about 4, so 8 of 11 decisions go to review.
-3. **Licence sign-offs:** Palo Alto (portal-wide ODC PDDL, no dataset-specific licence), PVGIS (exact licence
-   string), OpenChargeMap third-party records. OPCOM is internal use only: `make data FETCH=1` fetches it locally
-   (`WITH_OPCOM=1` default); the release workflow passes `WITH_OPCOM=0`.
+3. **Licence sign-offs:** done in GRI-54, table in [DATA_SOURCES.md](DATA_SOURCES.md). Palo Alto, PVGIS, OpenChargeMap,
+   OSM, GHSL and Open-Meteo may be redistributed with the attributions listed there. OPCOM is internal use only (`WITH_OPCOM=0`
+   in the release workflow). Dundee is excluded: it needs a permission request.
 4. **API keys** (ticket GRI-9, human): `ACN_DATA_TOKEN` (register at ev.caltech.edu; an earlier token was printed
    in a transcript, so rotate it), `OPENCHARGEMAP_KEY`, `ENTSOE_API_TOKEN`. Put them in a gitignored `.env` and load
    it with `set -a; source .env; set +a`; nothing loads `.env` automatically. GitHub secrets use the same names.
