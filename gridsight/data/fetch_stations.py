@@ -178,9 +178,15 @@ def http_overpass(query: str) -> dict:
         return json.load(r)
 
 
-def fetch(city: str, bbox, *, api_key: str | None, ocm_client: OcmClient = http_ocm,
-          overpass: OverpassClient = http_overpass, cache_dir: Path | None = None) -> pd.DataFrame:
-    """Stations for one city. OpenChargeMap is skipped when api_key is empty."""
+def fetch(city: str, bbox, *, api_key: str | None, ocm_client: OcmClient | None = None,
+          overpass: OverpassClient | None = None, cache_dir: Path | None = None) -> pd.DataFrame:
+    """Stations for one city. OpenChargeMap is skipped when api_key is empty.
+
+    The clients are looked up at call time, not bound as defaults, so a patched `http_ocm` or
+    `http_overpass` (tests, or a caller swapping transports) is the one actually used.
+    """
+    ocm_client = ocm_client or http_ocm
+    overpass = overpass or http_overpass
     ocm_rows: list[dict] = []
     if api_key:
         def ocm_produce():
