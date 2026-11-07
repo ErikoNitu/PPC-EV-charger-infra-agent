@@ -12,7 +12,7 @@ expect:
   model_failure: false
   fallback_forecast: false
   input_quality: {}
-  alerts: 1
-  decision_types: [alert]
+  alerts: 2
+  decision_types: [alert, site]
   review_entries_min: 1
   review_reasons_contain: ["no usable rows"]
