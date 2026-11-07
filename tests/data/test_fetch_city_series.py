@@ -30,6 +30,14 @@ def test_opcom_is_opt_in(tmp_path, monkeypatch):
     assert {p.name for p in tmp_path.iterdir()} == {"weather_bucharest.parquet", "pv_profile_bucharest.parquet"}
 
 
+def test_opcom_env_switch(tmp_path, monkeypatch):
+    calls: list[str] = []
+    _patch(monkeypatch, calls)
+    monkeypatch.setenv(fcs.OPCOM_ENV, "1")
+    fcs.main(["--out", str(tmp_path)])
+    assert calls == ["wx", "pv", "px"]
+
+
 def test_with_opcom_writes_prices(tmp_path, monkeypatch):
     calls: list[str] = []
     _patch(monkeypatch, calls)

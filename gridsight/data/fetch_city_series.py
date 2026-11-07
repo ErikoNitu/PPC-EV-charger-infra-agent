@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from datetime import date
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from gridsight.data.prices import fetch_opcom_day_ahead
 from gridsight.data.pvgis import fetch_pv_profile
 from gridsight.data.weather import fetch_weather
 
+OPCOM_ENV = "GRIDSIGHT_WITH_OPCOM"  # set by `make data FETCH=1` (WITH_OPCOM, default 1); the release workflow sets 0
 PVGIS_LAST_YEAR = 2023  # last full year in the PVGIS-SARAH3 radiation database used by API v5.3
 
 
@@ -46,7 +48,8 @@ def main(argv=None) -> None:
     ap.add_argument("--start", default="2024-01-01", help="weather and prices start date")
     ap.add_argument("--end", default="2025-12-31", help="weather and prices end date (inclusive)")
     ap.add_argument("--pv-year", type=int, default=PVGIS_LAST_YEAR)
-    ap.add_argument("--with-opcom", action="store_true", help="also fetch OPCOM prices (internal use only)")
+    ap.add_argument("--with-opcom", action="store_true", default=os.environ.get(OPCOM_ENV, "0") == "1",
+                    help=f"also fetch OPCOM prices (internal use only; default on when {OPCOM_ENV}=1)")
     a = ap.parse_args(argv)
     cfg = yaml.safe_load(a.config.read_text())
     city = cfg["city"]

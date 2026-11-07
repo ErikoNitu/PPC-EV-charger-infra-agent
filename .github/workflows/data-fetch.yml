@@ -49,7 +49,7 @@ jobs:
         run: make setup
 
       - name: Fetch all sources
-        run: make data FETCH=1
+        run: make data FETCH=1 WITH_OPCOM=0   # OPCOM terms forbid public redistribution
         env:
           ACN_DATA_TOKEN: ${{ secrets.ACN_DATA_TOKEN }}
           OPENCHARGEMAP_KEY: ${{ secrets.OPENCHARGEMAP_KEY }}

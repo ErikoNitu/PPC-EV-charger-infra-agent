@@ -203,6 +203,8 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         ops_res.grid_check.to_csv(out / "grid_check_result.csv", index=False)
         ops_res.grid_check_uncontrolled.to_csv(out / "grid_check_uncontrolled.csv", index=False)
         ops_res.kpis.to_csv(out / "ops_kpis.csv")
+    if data_dir is not None and data.get("grid_zones") is not None:
+        data["grid_zones"].to_csv(out / "grid_zones.csv", index=False)   # SYNTHETIC zones, for reports
     write_alerts(alerts, out / "alerts.json")
     queue.write(out / "review_queue.json")
     real = data_dir is not None
