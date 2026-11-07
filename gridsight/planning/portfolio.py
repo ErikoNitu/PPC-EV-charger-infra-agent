@@ -25,9 +25,11 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 
-# Optional keys under `planning:` in configs/default.yaml. The section is absent from the shipped config, so
-# these code defaults apply (flagged in the PR); the config splits are not edited here.
+# Keys under `planning:` in configs/default.yaml, which is the single source of truth. These code defaults
+# apply only to a config dict that lacks the section (e.g. hand-built test configs).
 DEFAULTS = {
+    "budget_eur": 100_000.0,        # capex budget for the portfolio
+    "max_sites": 3,                 # max sites in the portfolio
     "min_site_distance_m": 600.0,   # spacing between selected sites (avoids cannibalisation)
     "time_limit_s": 30.0,           # ILP time limit; without any incumbent the greedy result is used
 }

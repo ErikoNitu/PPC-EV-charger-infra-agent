@@ -12,7 +12,6 @@ import streamlit as st
 from app import data
 from app.theme import COMPONENT_COLORS, COMPONENT_NAMES, esc, eur, kpi_row, md, pill, stack, table
 from app.views import Ctx, cell_name, headroom_after
-from gridsight.agent.investment import BUDGET_EUR, N_SITES
 from gridsight.contracts.config import load_config
 from gridsight.planning import finance
 from gridsight.planning.portfolio import greedy_select, ilp_select, planning_param
@@ -83,6 +82,8 @@ def render(ctx: Ctx) -> None:
         return
     cfg = copy.deepcopy(load_config())
     spacing = planning_param(cfg, "min_site_distance_m")
+    budget_default = int(planning_param(cfg, "budget_eur"))
+    sites_default = int(planning_param(cfg, "max_sites"))
     head_l, head_r = st.columns([3, 1.4])
     with head_l:
         md('<h2 style="margin:0">Investment plan</h2>')
@@ -94,9 +95,9 @@ def render(ctx: Ctx) -> None:
     types = sorted(ctx.sa.charger_type.unique())
     with st.container(key="card_controls"):
         c1, c2, c3 = st.columns([3, 1, 2.2])
-        budget = c1.slider("Budget (€)", 10_000, 1_000_000, int(BUDGET_EUR), step=5_000, key="budget",
+        budget = c1.slider("Budget (€)", 10_000, 1_000_000, budget_default, step=5_000, key="budget",
                            format="€%d")
-        n_sites = c2.selectbox("Max sites", list(range(1, 11)), index=N_SITES - 1, key="max_sites")
+        n_sites = c2.selectbox("Max sites", list(range(1, 11)), index=sites_default - 1, key="max_sites")
         chosen = c3.multiselect("Charger", types, default=types, key="inv_types")
 
     main_col, side = st.columns([3, 1.25], gap="medium")
