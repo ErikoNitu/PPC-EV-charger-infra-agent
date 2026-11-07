@@ -26,12 +26,18 @@ from gridsight.agent.validation import (
     sanitize_site_hourly,
 )
 from gridsight.contracts.schemas import validate
+from gridsight.explain import build_explanation, explain_binding_constraints, similar_stations
 from gridsight.synthetic.generate import generate
 
 
 def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
-        data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG) -> dict:
-    """`data` and `model(sh, sites, ts) -> forecast` can be injected (tests, real models)."""
+        data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG,
+        explainer=None, new_sites: list[str] | None = None) -> dict:
+    """`data` and `model(sh, sites, ts) -> forecast` can be injected (tests, real models).
+
+    `explainer` (e.g. `LGBMExplainer`) adds feature attributions to each schedule decision;
+    `new_sites` (h3 ids in `data["cells"]`) adds one `site` decision each with a similar-station lookup.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_confidence(config_path)
@@ -72,14 +78,28 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         alerts.append(dict(ts=hour.isoformat(), type="alert", message="forecast uses fallback baseline"))
 
     log, queue = DecisionLog(), ReviewQueue()                     # explain + log
+    binding = explain_binding_constraints(sched)
     for r in entity_confidence(fc, stats, cfg).itertuples():
+        attrs = None
+        if explainer is not None:
+            try:
+                attrs = explainer.explain_entity(r.entity_id, hour, len(ts))
+            except Exception as exc:  # noqa: BLE001 - explanations must never crash the run
+                issues.append(dict(kind="explanation_failure", reason=f"{type(exc).__name__}: {exc}"))
         did = log.record(hour, "schedule", f"stub schedule using forecast for {r.entity_id}",
                          input_refs=[f"site_hourly:{r.entity_id}"],
                          forecast_refs=sorted(fc[fc.entity_id == r.entity_id].model_version.unique()),
-                         confidence=r.confidence, status=r.status,
-                         explanation={"reason": "stub pipeline", "review_reasons": r.reasons})
+                         binding_constraint=binding["dominant"], confidence=r.confidence, status=r.status,
+                         explanation=build_explanation("stub pipeline", attributions=attrs, binding=binding,
+                                                       extra={"review_reasons": r.reasons}))
         if r.status == "human_review":
             queue.add(did, r.entity_id, r.reasons, r.confidence)
+    cells = data.get("cells")
+    for cid in new_sites or []:
+        sim = similar_stations(cells, cid)
+        log.record(hour, "site", f"candidate site {cid}", input_refs=[f"cells:{cid}"], forecast_refs=[],
+                   confidence=0.0, status="human_review",
+                   explanation=build_explanation(f"new site {cid}", similar=sim))
     if degraded or not len(log):
         reasons = [i["reason"] for i in issues] or ["no forecast produced"]
         did = log.record(hour, "alert", "degraded run: fallback used", input_refs=["site_hourly"],
