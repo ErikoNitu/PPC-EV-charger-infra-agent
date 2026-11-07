@@ -1,6 +1,6 @@
 # Operations: LP controller vs baselines (generated)
 
-## Pipeline run (real sessions transplanted to the Bucharest hub, synthetic transformer)
+## Pipeline run (real sessions transplanted to the Bucharest hub, assumed transformer rating)
 
 | controller | energy_delivered_kwh | requests_fully_met_share | energy_cost_eur | peak_demand_kw | transformer_overload_hours | voltage_violation_hours | max_loading_pct | pv_self_consumption_share |
 |---|---|---|---|---|---|---|---|---|

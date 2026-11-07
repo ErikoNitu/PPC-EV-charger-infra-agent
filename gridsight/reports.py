@@ -47,7 +47,12 @@ def operations_report(outputs: Path) -> str:
     if (outputs / "ops_kpis.csv").exists():
         k = pd.read_csv(outputs / "ops_kpis.csv", index_col=0)
         L += ["## Pipeline run (real sessions transplanted to the Bucharest hub, synthetic transformer)", "",
-              _table(k, "controller"), ""]
+              _table(k, "controller"), "",
+              "REAL: the hub's sessions (Palo Alto site replayed on its analogue day, validation split). "
+              "SYNTHETIC: the transformer. The hub transformer is set to a demo-sized rating (see `ops_meta.json`, "
+              "`rated_kva` vs `catalog_kva`) because real sessions never overload the 250-630 kVA catalog ratings. "
+              "The grid binds only because of that choice. Prices use a flat fallback when OPCOM is not fetched, so "
+              "the LP cost saving here comes from peak shaving, not price arbitrage.", ""]
     L += ["## Synthetic stress case (small transformer, `python -m gridsight.ops.compare`)", "",
           "Uncontrolled and equal-share baselines vs the LP with P90 reserve on SYNTHETIC sessions and a 90 kVA "
           "transformer, chosen so that the grid limit binds.", "", to_markdown(compare()), ""]

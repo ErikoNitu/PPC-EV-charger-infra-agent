@@ -47,16 +47,19 @@ from gridsight.agent.validation import (
 from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 from gridsight.explain import build_explanation, explain_binding_constraints, similar_stations
+from gridsight.grid.sensitivity import rating_sensitivity
 from gridsight.planning.portfolio import planning_param
 from gridsight.synthetic.generate import generate
 
 DEFAULT_MODEL_DIR = Path("outputs/model_a/model")
 REAL_REPORT_NOTE = ("Real-data run: Palo Alto charging history transplanted to the Bucharest hub (no public Romanian "
-                    "session data), Bucharest OPCOM prices, PVGIS solar, OSM POIs and stations. The distribution grid "
-                    "is SYNTHETIC. See the data notes below.")
+                    "session data), Bucharest OPCOM prices, PVGIS solar, OSM POIs and stations. Transformer positions "
+                    "are real OSM where one is near a cell (else assumed); ratings, base load and topology are ASSUMED. "
+                    "See the data notes below.")
 REAL_INVEST_NOTE = ("Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per cell is the "
                     "transparent heuristic in `gridsight.planning.heuristic_demand` (approved Model B fallback, "
-                    "anchored on real Palo Alto site energy), so confidence is discounted. Transformers are SYNTHETIC.")
+                    "anchored on real Palo Alto site energy), so confidence is discounted. Transformer ratings, base "
+                    "load and topology are ASSUMED (positions real where OSM has them).")
 
 SYNTHETIC_CELLS = 6   # cells in the default synthetic data; each cell costs ~3 grid checks, keep the run fast
 
@@ -144,6 +147,12 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
             plan = plan_investment(data["cells"], data["grid_zones"], ts)
         except Exception as exc:  # noqa: BLE001 - a planning failure must never crash the run
             plan_unavailable = f"{type(exc).__name__}: {exc}"
+    sens = None
+    if plan is not None and data_dir is not None:                 # GRI-58: ratings are assumed, show how much that matters
+        try:
+            sens = rating_sensitivity(data["cells"], data["grid_zones"], ts)
+        except Exception as exc:  # noqa: BLE001 - a side analysis must never crash the run
+            notes.append(f"grid_sensitivity unavailable: {type(exc).__name__}: {exc}")
     if plan is not None:
         alerts += plan.alerts
     else:
@@ -216,11 +225,13 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         (out / "ops_meta.json").write_text(json.dumps(ops_res.meta, indent=2))
     if data_dir is not None:                                      # map layers for the dashboard
         if data.get("grid_zones") is not None:
-            data["grid_zones"].to_csv(out / "grid_zones.csv", index=False)   # SYNTHETIC zones
+            data["grid_zones"].to_csv(out / "grid_zones.csv", index=False)   # REAL/ASSUMED zones (transformer_source column)
             try:
                 _transformer_headroom(data["grid_zones"], ts).to_csv(out / "transformer_headroom.csv", index=False)
             except Exception as exc:  # noqa: BLE001 - a map layer must never crash the run
                 notes.append(f"transformer_headroom unavailable: {type(exc).__name__}: {exc}")
+        if sens is not None:
+            sens.to_csv(out / "grid_sensitivity.csv", index=False)
         if data.get("cells_all") is not None:
             data["cells_all"].to_parquet(out / "cells.parquet", index=False)
         if cell_names:
@@ -263,7 +274,7 @@ class _Stages:
 
 
 def _transformer_headroom(zones: pd.DataFrame, ts: pd.DatetimeIndex) -> pd.DataFrame:
-    """Base-load peak per (SYNTHETIC) transformer over the run day: loading and headroom at the peak hour."""
+    """Base-load peak per transformer over the run day: loading and headroom at the peak hour (ratings assumed)."""
     from gridsight.grid.network import PandapowerGrid
 
     g = PandapowerGrid()
@@ -273,6 +284,8 @@ def _transformer_headroom(zones: pd.DataFrame, ts: pd.DatetimeIndex) -> pd.DataF
     peak = res.loc[res.groupby("transformer_id").loading_pct.idxmax()].set_index("transformer_id")
     z = zones.groupby("transformer_id").agg(rated_kva=("rated_kva", "first"), n_cells=("h3_id", "size"),
                                             base_load_profile_id=("base_load_profile_id", "first"))
+    z["transformer_source"] = zones.groupby("transformer_id").transformer_source.first() \
+        if "transformer_source" in zones else "assumed"
     out = z.join(peak[["ts", "loading_pct", "headroom_kw"]]).rename(
         columns={"ts": "peak_ts", "loading_pct": "peak_loading_pct", "headroom_kw": "peak_headroom_kw"})
     out["headroom_pct"] = 100.0 - out.peak_loading_pct

@@ -53,6 +53,22 @@ def _left(ctx: Ctx, types: list[str]) -> tuple[dict, str | None, bool]:
     return layers, (None if ctype == "All types" else ctype), feasible
 
 
+def _sources(ctx: Ctx) -> dict:
+    """transformer_id -> `osm` (real position) or `assumed`; empty for runs without the column."""
+    if ctx.zones is None or "transformer_source" not in ctx.zones:
+        return {}
+    return ctx.zones.drop_duplicates("transformer_id").set_index("transformer_id").transformer_source.to_dict()
+
+
+def _grid_caption(ctx: Ctx) -> str:
+    src = _sources(ctx)
+    if not src:
+        return "Grid: ASSUMED transformers (pandapower), not PPC topology"
+    n = sum(v == "osm" for v in src.values())
+    return (f"Grid: {n} of {len(src)} transformer positions REAL (OpenStreetMap, ODbL, orange dots); the other "
+            f"{len(src) - n} positions, all ratings, base-load profiles and the topology are ASSUMED (not PPC data)")
+
+
 def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
     lyr = []
     if layers["demand"] and ctx.cells is not None:
@@ -67,13 +83,20 @@ def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
         par = ctx.zones.assign(parent=ctx.zones.h3_id.map(lambda x: h3.cell_to_parent(x, 7)))
         z = z.merge(par.drop_duplicates("transformer_id")[["transformer_id", "parent"]], on="transformer_id")
         z["line"] = [_band(p)[1] + [230] for p in z.headroom_pct]
-        z["text"] = [f"{ctx.tid.get(t, t)} {p:+.0f}%" for t, p in zip(z.transformer_id, z.headroom_pct)]
+        src = _sources(ctx)
+        z["text"] = [f"{ctx.tid.get(t, t)} {p:+.0f}% ({'OSM' if src.get(t) == 'osm' else 'assumed'})"
+                     for t, p in zip(z.transformer_id, z.headroom_pct)]
         z[["lat", "lon"]] = [h3.cell_to_latlng(p) for p in z.parent]
         lyr.append(pdk.Layer("H3HexagonLayer", z, get_hexagon="parent", filled=False, stroked=True, extruded=False,
                              get_line_color="line", line_width_min_pixels=2))
         lyr.append(pdk.Layer("TextLayer", z, get_position="[lon, lat]", get_text="text", get_size=12,
                              get_color=[31, 41, 51], background=True, get_background_color=[255, 255, 255, 220],
                              font_family="'IBM Plex Mono, monospace'", font_weight=600))
+    if layers["zones"] and ctx.zones is not None and "transformer_source" in ctx.zones:
+        real = ctx.zones[ctx.zones.transformer_source == "osm"].drop_duplicates("transformer_id")
+        if len(real):                                   # REAL positions (OpenStreetMap), drawn as orange dots
+            lyr.append(pdk.Layer("ScatterplotLayer", real, get_position="[trafo_lon, trafo_lat]",
+                                 get_fill_color=[217, 119, 6], get_radius=5, radius_units="'pixels'", pickable=True))
     if layers["stations"] and ctx.stations is not None:
         lyr.append(pdk.Layer("ScatterplotLayer", ctx.stations, get_position="[lon, lat]", get_fill_color=[23, 35, 45],
                              get_radius=3, radius_units="'pixels'", pickable=True))
@@ -213,5 +236,5 @@ def render(ctx: Ctx) -> None:
         with st.container(key="card_map"):
             st.pydeck_chart(_deck(ctx, ranked, layers), height=520, width="stretch")
             md('<div class="gs-sub" style="margin-top:6px">Basemap © CARTO, © OpenStreetMap contributors · POIs and '
-               "stations: OpenStreetMap · Grid: SYNTHETIC transformers (pandapower), not PPC topology</div>")
+               f"stations: OpenStreetMap · {_grid_caption(ctx)}</div>")
         _ranked_table(ctx, ranked, selected)
