@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridsight.agent.decision_log import DecisionLog
+from gridsight.agent.outputs import write_alerts, write_report, write_schedule
 from gridsight.contracts.schemas import validate
 from gridsight.synthetic.generate import generate
 
@@ -33,14 +35,19 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42) -
     sched = pd.DataFrame(dict(hub_id="hub0", charger_id="c0", ts=ts, power_kw=fc.groupby("ts").p50.sum().values / 4,
                               binding_constraint="stub"))   # decide (stub)
     validate("schedule", sched)
-    dec = pd.DataFrame([dict(decision_id="d0", ts=hour, type="schedule", action="stub schedule",
-                             input_refs="synthetic", forecast_refs="stub-0", binding_constraint="none",
-                             confidence=0.0, status="human_review", explanation="stub pipeline")])
-    validate("decision_record", dec)
-    sched.to_csv(out / "schedule.csv", index=False)
-    dec.to_json(out / "decision_log.json", orient="records", date_format="iso")
-    (out / "alerts.json").write_text("[]")
-    (out / "report.md").write_text(f"# GridSight report — {city} {date}\n\nStub pipeline on SYNTHETIC data.\n")
+    log = DecisionLog()                                           # explain + log
+    alerts = []
+    if bool(fc.is_fallback.any()):
+        alerts.append(dict(ts=hour.isoformat(), type="alert", message="forecast uses fallback baseline"))
+        log.record(hour, "alert", "flag fallback forecast", input_refs=["synthetic"],
+                   forecast_refs=["stub-0"], confidence=1.0, status="auto",
+                   explanation={"reason": "is_fallback=True on forecast rows"})
+    log.record(hour, "schedule", "stub schedule", input_refs=["synthetic"], forecast_refs=["stub-0"],
+               explanation={"reason": "stub pipeline"})
+    dec = log.write(out / "decision_log.json")
+    write_schedule(sched, out / "schedule.csv")
+    write_alerts(alerts, out / "alerts.json")
+    write_report(city, date, dec, alerts, out / "report.md")
     return {"files": sorted(p.name for p in out.iterdir())}
 
 
