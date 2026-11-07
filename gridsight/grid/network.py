@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandapower as pp
 import pandas as pd
 
+from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 from gridsight.grid.profiles import POWER_FACTOR, base_load_kw
 
@@ -12,9 +13,12 @@ LV_KV = 0.4
 
 
 class PandapowerGrid:
-    """Implements `GridModel.build`; `check` is added by ticket G2."""
+    """Implements `GridModel` (`build` and `check`). Thresholds come from `configs/default.yaml`."""
 
-    def __init__(self) -> None:
+    def __init__(self, config: dict | None = None) -> None:
+        grid_cfg = (config if config is not None else load_config())["grid"]
+        self.max_loading_pct: float = float(grid_cfg["max_loading_pct"])
+        self.v_min_pu, self.v_max_pu = (float(v) for v in grid_cfg["voltage_pu"])
         self.net: pp.pandapowerNet | None = None
         self.zones: pd.DataFrame | None = None
         self.transformers: pd.DataFrame | None = None
@@ -82,6 +86,55 @@ class PandapowerGrid:
                 raise KeyError(f"unknown transformer {tid!r}")
             net.load.loc[idx, "p_mw"] = kw / 1000.0
             net.load.loc[idx, "q_mvar"] = kw * q_ratio / 1000.0
+
+    def check(self, extra_load_kw: pd.DataFrame) -> pd.DataFrame:
+        """Grid check. `extra_load_kw` has columns transformer_id, ts (UTC), extra_load_kw (>= 0).
+
+        Each transformer's load at a step is its base load plus the extra load (0 when no row).
+        Steps checked are the distinct `ts` values given. Returns the `grid_check_result` contract.
+        Voltages are at the transformer's LV bus (one bus per transformer, so min == max).
+        Headroom is the loading margin to `max_loading_pct` converted to kW at the module power
+        factor (linear estimate, a few % optimistic near the limit because losses grow
+        quadratically), floored at 0.
+        """
+        if self.transformers is None:
+            raise RuntimeError("call build() first")
+        need = {"transformer_id", "ts", "extra_load_kw"}
+        if not need <= set(extra_load_kw.columns):
+            raise ValueError(f"extra_load_kw needs columns {sorted(need)}")
+        if (extra_load_kw.extra_load_kw < 0).any():
+            raise ValueError("extra_load_kw must be >= 0")
+        unknown = set(extra_load_kw.transformer_id) - set(self.transformers.index)
+        if unknown:
+            raise KeyError(f"unknown transformer(s) {sorted(unknown)}")
+        ts_all = pd.to_datetime(extra_load_kw.ts, utc=True)
+        ts_index = pd.DatetimeIndex(sorted(ts_all.unique()))
+        extra = (extra_load_kw.assign(ts=ts_all)
+                 .groupby(["transformer_id", "ts"]).extra_load_kw.sum())
+        base = self.base_load(ts_index).set_index(["transformer_id", "ts"]).base_load_kw
+        net = self._net()
+        rows = []
+        for ts in ts_index:
+            total = {tid: float(base[(tid, ts)] + extra.get((tid, ts), 0.0))
+                     for tid in self.transformers.index}
+            self.apply_load(total)
+            pp.runpp(net)
+            for tid, row in self.transformers.iterrows():
+                t_idx = net.trafo.index[net.trafo.name == tid][0]
+                vm = float(net.res_bus.vm_pu[net.trafo.lv_bus[t_idx]])
+                loading = float(net.res_trafo.loading_percent[t_idx])
+                margin_pct = self.max_loading_pct - loading
+                rows.append({
+                    "transformer_id": tid, "ts": ts, "loading_pct": loading,
+                    "min_voltage_pu": vm, "max_voltage_pu": vm,
+                    "headroom_kw": max(0.0, margin_pct / 100.0 * row.rated_kva * POWER_FACTOR),
+                    "overload": loading > self.max_loading_pct,
+                    "voltage_violation": not (self.v_min_pu <= vm <= self.v_max_pu)})
+        out = pd.DataFrame(rows, columns=["transformer_id", "ts", "loading_pct", "min_voltage_pu",
+                                          "max_voltage_pu", "headroom_kw", "overload",
+                                          "voltage_violation"])
+        validate("grid_check_result", out)
+        return out
 
     def run_powerflow(self) -> pp.pandapowerNet:
         net = self._net()
