@@ -63,6 +63,9 @@ class SeasonalNaive(_Base):
         med = np.where(np.isnan(med), s.mean(), med)
         err = (s - s.copy().set_axis(s.index + week).reindex(s.index)).dropna()
         lo, hi = (err.quantile(0.1), err.quantile(0.9)) if len(err) >= 10 else (0.0, 0.0)
+        # Keep p50 == the seasonal value: a one-sided error band (trending history) must not move the
+        # median via the quantile sort in `predict`, so clip the offsets to lo <= 0 <= hi.
+        lo, hi = min(lo, 0.0), max(hi, 0.0)
         return np.column_stack([np.clip(med + lo, 0, None), np.clip(med, 0, None), np.clip(med + hi, 0, None)])
 
 
