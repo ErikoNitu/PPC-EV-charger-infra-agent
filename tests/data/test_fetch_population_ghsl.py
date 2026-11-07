@@ -116,3 +116,32 @@ def test_read_window_on_a_tiny_geotiff(tmp_path):
     assert len(vals) == 16
     assert sum(vals) == pytest.approx(float(data.sum()))
     assert min(lats) == pytest.approx(44.4305) and max(lons) == pytest.approx(26.0935)
+
+
+def test_remote_read_uses_vsicurl_window(monkeypatch):
+    from gridsight.data import fetch_population_ghsl as fp
+
+    seen = {}
+
+    def fake_window(raster, bbox):
+        seen["raster"] = raster
+        return [44.40], [26.10], [12.0]
+
+    monkeypatch.setattr(fp, "read_window", fake_window)
+    df = fp.fetch_remote("bucharest", [44.33, 25.97, 44.55, 26.23], 8)
+    assert seen["raster"] == f"/vsicurl/{fp.SOURCE_URL}"
+    assert df.population.sum() == 12.0
+
+
+def test_verify_against_full_run():
+    import pandas as pd
+    import pytest
+
+    from gridsight.data import fetch_population_ghsl as fp
+
+    bbox = [44.33, 25.97, 44.55, 26.23]
+    ok = pd.DataFrame({"h3_id": [f"c{i}" for i in range(687)], "population": [2076164 / 687] * 687})
+    assert "matches" in fp.verify_against_full_run(ok, "bucharest", bbox, 8)
+    with pytest.raises(ValueError, match="verified full run"):
+        fp.verify_against_full_run(ok.head(10), "bucharest", bbox, 8)
+    assert "not cross-checked" in fp.verify_against_full_run(ok, "elsewhere", bbox, 8)

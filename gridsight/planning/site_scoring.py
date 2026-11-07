@@ -105,3 +105,28 @@ class SitePlanner:
         if f.is_fallback.any():
             conf *= FALLBACK_CONFIDENCE_FACTOR
         return conf
+
+
+def rescore_financials(assessments: pd.DataFrame, fin: dict) -> pd.DataFrame:
+    """Recompute NPV, payback, the `financial` and `demand` components and the score under new financial
+    assumptions (`fin`, same keys as `financial:` in the config). Feasibility, grid, access and competition
+    components do not depend on finance and are kept. Used by the dashboard's editable assumptions.
+    """
+    rows = []
+    for r in assessments.itertuples(index=False):
+        b = json.loads(r.score_breakdown)
+        charger = fin["charger_types"][r.charger_type]
+        annual = float(b["annual_demand_kwh"])
+        flows = finance.cash_flows(annual, charger, fin)
+        npv_eur = finance.npv(flows, float(fin["discount_rate"]))
+        capacity = float(charger["power_kw"]) * finance.HOURS_PER_YEAR * finance.assumption(fin, "max_utilisation")
+        comp = dict(b["components"])
+        comp["financial"] = float(np.clip(npv_eur / float(charger["capex_eur"]), 0.0, 1.0))
+        comp["demand"] = float(np.clip(annual / capacity, 0.0, 1.0))
+        weights = b.get("weights", WEIGHTS)
+        b["components"] = comp
+        rows.append(r._replace(npv_eur=npv_eur, payback_years=finance.payback_years(flows),
+                               score=100.0 * sum(weights[k] * v for k, v in comp.items()),
+                               score_breakdown=json.dumps(b)))
+    out = pd.DataFrame(rows, columns=assessments.columns).astype(assessments.dtypes.to_dict())
+    return validate("site_assessment", out)

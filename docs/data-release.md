@@ -43,7 +43,7 @@ by the workflow; a secret that is not set is passed as an empty string.
 |---|---|
 | `ACN_DATA_TOKEN` | ACN-Data session fetcher |
 | `OPENCHARGEMAP_KEY` | OpenChargeMap station fetcher |
-| `ENTSOE_TOKEN` | ENTSO-E price fallback |
+| `ENTSOE_API_TOKEN` | ENTSO-E price fallback (the name `gridsight/data/prices.py` reads) |
 
 Secrets are read from the environment only. Never put a key in code, config or `.env` files
 that are committed.

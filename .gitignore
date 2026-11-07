@@ -12,3 +12,4 @@ outputs/
 .ruff_cache/
 *.egg-info/
 .claude/worktrees/
+.claude/worktrees/*

@@ -146,3 +146,18 @@ def test_powerflow_converges_and_gives_lv_voltages_near_unity(grid):
     lv = net.res_bus.loc[net.bus.name.str.startswith("LV_")]
     assert lv.vm_pu.notna().all()
     assert (lv.vm_pu > 0.9).all() and (lv.vm_pu < 1.1).all()
+
+
+def test_non_converging_powerflow_is_a_violation_not_a_crash():
+    """GRI-50: a tiny transformer with a huge extra load makes pandapower diverge; check must not raise."""
+    from gridsight.grid.network import PandapowerGrid
+
+    zones = pd.DataFrame(dict(h3_id=["c0"], transformer_id=["T0"], rated_kva=[30.0],
+                              base_load_profile_id=["synthetic_residential"]))
+    g = PandapowerGrid()
+    g.build(zones)
+    ts = pd.date_range("2099-01-01", periods=2, freq="h", tz="UTC")
+    res = g.check(pd.DataFrame(dict(transformer_id="T0", ts=ts, extra_load_kw=[0.0, 5000.0])))
+    assert not res.overload.iloc[0]
+    bad = res.iloc[1]
+    assert bad.overload and bad.voltage_violation and bad.headroom_kw == 0.0 and bad.loading_pct > 100

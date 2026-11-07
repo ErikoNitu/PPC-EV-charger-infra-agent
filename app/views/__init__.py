@@ -1,0 +1,89 @@
+"""One module per dashboard page. Each `render(ctx)` reads only pipeline outputs (see app/data.py)."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pandas as pd
+
+from app import data
+
+
+@dataclass
+class Ctx:
+    out: Path                                   # pipeline output directory
+    sa: pd.DataFrame | None                     # site_assessment (None when missing or invalid)
+    sa_error: str | None = None
+    dropped_ids: list[str] = field(default_factory=list)   # rows whose h3_id is not a valid H3 cell
+    cells: pd.DataFrame | None = None           # all H3 cells with heuristic demand (real runs)
+    stations: pd.DataFrame | None = None
+    zones: pd.DataFrame | None = None           # SYNTHETIC grid zones
+    headroom: pd.DataFrame | None = None        # base-load peak per transformer
+    run_meta: dict = field(default_factory=dict)
+    tid: dict = field(default_factory=dict)     # transformer id -> T-01 style label
+
+    @property
+    def real(self) -> bool:
+        return self.run_meta.get("mode") == "real"
+
+
+def load_ctx() -> Ctx:
+    out = data.output_dir()
+    sa, err = None, None
+    path = data.site_assessment_path()
+    try:
+        sa = data.load_site_assessment(path)
+    except FileNotFoundError as exc:
+        err = str(exc)
+    except Exception as exc:  # noqa: BLE001 - contract problems become a message, not a stack trace
+        err = f"Could not load {path}: {exc}"
+    dropped: list[str] = []
+    if sa is not None:
+        import h3
+
+        ok = sa.h3_id.map(lambda c: bool(h3.is_valid_cell(c)) if isinstance(c, str) else False)
+        dropped = sorted(set(sa.h3_id[~ok]))
+        sa = sa[ok].reset_index(drop=True)
+    zones = data.read_table("grid_zones.csv", out, ts_cols=())
+    head = data.read_table("transformer_headroom.csv", out, ts_cols=("peak_ts",))
+    ids = list(zones.transformer_id) if zones is not None else []
+    return Ctx(out=out, sa=sa, sa_error=err, dropped_ids=dropped, cells=data.read_table("cells.parquet", out, ts_cols=()),
+               stations=data.read_table("stations.parquet", out, ts_cols=()), zones=zones, headroom=head,
+               run_meta=data.read_json("run_meta.json", out, {}) or {}, tid=data.tid_labels(ids))
+
+
+def cell_name(h3_id: str) -> str:
+    return f"Cell {h3_id[4:10]}"
+
+
+def ranked_sites(sa: pd.DataFrame, ctype: str | None = None, feasible_only: bool = False) -> pd.DataFrame:
+    """Best charger type per cell (feasible preferred), ordered by score, with a 1-based rank."""
+    df = sa if not ctype else sa[sa.charger_type == ctype]
+    if feasible_only:
+        df = df[df.feasible]
+    best = (df.sort_values(["feasible", "score"], ascending=[False, False]).drop_duplicates("h3_id")
+            .sort_values("score", ascending=False).reset_index(drop=True))
+    best["rank"] = range(1, len(best) + 1)
+    best["breakdown"] = best.score_breakdown.map(json.loads)
+    return best
+
+
+def site_status(row, low_confidence: float = 0.5) -> tuple[str, str]:
+    if not row.feasible:
+        return "Needs grid reinforcement", "bad"
+    if row.confidence < low_confidence:
+        return "Human review", "warn"
+    return "Feasible", "ok"
+
+
+def headroom_after(row, ctx: Ctx) -> tuple[str | None, float | None]:
+    """(transformer label, % headroom left after the charger at the forecast peak)."""
+    if ctx.zones is None:
+        return None, None
+    z = ctx.zones[ctx.zones.h3_id == row.h3_id]
+    if z.empty:
+        return None, None
+    tid, rated = z.transformer_id.iloc[0], float(z.rated_kva.iloc[0])
+    kw = float(row.breakdown.get("min_headroom_kw", 0.0))
+    return ctx.tid.get(tid, tid), 100.0 * kw / (rated * 0.95)

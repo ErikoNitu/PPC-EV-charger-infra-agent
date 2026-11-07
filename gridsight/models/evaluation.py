@@ -69,7 +69,11 @@ def main() -> None:
     cfg = load_config()
     splits, seed = cfg["splits"], cfg["seeds"]["global"]
     out = Path(a.out)
-    saved = json.loads((out / "best_params.json").read_text())  # chosen on val by `make train`
+    params_path = out / "best_params.json"
+    if not params_path.exists():
+        raise SystemExit(f"evaluation: {params_path} not found. Run `make train SOURCE={a.source}` first "
+                         "(it tunes on val and writes the chosen parameters).")
+    saved = json.loads(params_path.read_text())  # chosen on val by `make train`
     params, features = saved["params"], saved.get("features", "base")
     d = load_data(a.source, splits, seed)
     sh, wx = d["site_hourly"], d["weather"]
@@ -85,8 +89,24 @@ def main() -> None:
     res = evaluate(models, sh, splits, "test")
     res.to_csv(out / "test_metrics.csv")
     text = f"source={a.source} (metrics on {'SYNTHETIC' if a.source.startswith('synthetic') else 'real'} data)\n\n" + to_markdown(res)
+    for name, (lo, hi) in (cfg.get("stress_windows") or {}).items():
+        res_s = evaluate_window(models, sh, lo, hi)
+        if res_s is None:
+            continue
+        res_s.to_csv(out / f"stress_{name}_metrics.csv")
+        text += (f"\n\n### Stress window `{name}` ({lo} to {hi})\n\nSame final model (fit before the test split), "
+                 "rolling forecasts with observed history. Reported separately; never used for tuning.\n\n"
+                 + to_markdown(res_s))
     (out / "test_metrics.md").write_text(text)
     print(text)
+
+
+def evaluate_window(models: dict, site_hourly: pd.DataFrame, lo: str, hi: str) -> pd.DataFrame | None:
+    """Metrics over an extra date window (e.g. a regime shift); None when the data does not cover it."""
+    lo_ts, hi_ts = pd.Timestamp(lo, tz="UTC"), pd.Timestamp(hi, tz="UTC")
+    if site_hourly.empty or site_hourly.ts.max() < hi_ts or site_hourly.ts.min() > lo_ts:
+        return None
+    return evaluate(models, site_hourly, {"window": [lo, hi]}, "window")
 
 
 if __name__ == "__main__":

@@ -40,11 +40,13 @@ def synthetic_history(start: str, end: str, seed: int = 42, n_sites: int = 3) ->
     return dict(site_hourly=sh, weather=weather)
 
 
-def synthetic_stress_history(start: str, end: str, seed: int = 42) -> dict[str, pd.DataFrame]:
+def synthetic_stress_history(start: str, end: str, seed: int = 42,
+                             opening: str = "2019-12-01") -> dict[str, pd.DataFrame]:
     """SYNTHETIC history with INJECTED effects, for GRI-30 error analysis (the base generator has none).
 
     Injected (all artificial, none observed): holiday demand x0.3 on fixed holidays; a low-traffic
-    site (~4% volume, sparse); a ramp-up site opening 2019-12-01 (linear 5%->100% over 90 days);
+    site (~4% volume, sparse); a ramp-up site opening at `opening` (linear 5%->100% over 90 days;
+    `load_data` puts it 30 days before the val split so the ramp is visible in val);
     data gaps (6-36h of rows removed, 6 per site).
     """
     from gridsight.features.calendar import is_holiday
@@ -56,7 +58,7 @@ def synthetic_stress_history(start: str, end: str, seed: int = 42) -> dict[str, 
     s1 = sh[sh.site_id == "synth_site1"].reset_index(drop=True)
     low = s0.assign(site_id="synth_low_traffic")
     low["energy_kwh"] = low.energy_kwh * 0.04 * (rng.random(len(low)) < 0.5) * rng.gamma(1, 1, len(low))
-    opening = pd.Timestamp("2019-12-01", tz="UTC")
+    opening = pd.Timestamp(opening, tz="UTC")
     ramp = s1.assign(site_id="synth_ramp_up")
     ramp = ramp[ramp.ts >= opening].copy()
     ramp["energy_kwh"] *= np.clip(0.05 + 0.95 * (ramp.ts - opening) / pd.Timedelta(days=90), 0, 1).to_numpy()
@@ -78,7 +80,9 @@ def load_data(source: str, splits: dict, seed: int = 42) -> dict[str, pd.DataFra
     if source == "synthetic":
         return synthetic_history(splits["train"][0], max(v[1] for v in splits.values()), seed=seed)
     if source == "synthetic_stress":
-        return synthetic_stress_history(splits["train"][0], max(v[1] for v in splits.values()), seed=seed)
+        opening = (pd.Timestamp(splits["val"][0]) - pd.Timedelta(days=30)).strftime("%Y-%m-%d")
+        return synthetic_stress_history(splits["train"][0], max(v[1] for v in splits.values()), seed=seed,
+                                        opening=opening)
     d = Path(source)
     sh = pd.read_parquet(d / "site_hourly.parquet")
     wp = d / "weather.parquet"

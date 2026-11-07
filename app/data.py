@@ -157,3 +157,66 @@ def score_color(score: float, lo: float, hi: float, feasible: bool) -> list[int]
         return [140, 140, 140, 200]
     t = 0.5 if hi <= lo else min(max((score - lo) / (hi - lo), 0.0), 1.0)
     return [int(220 * (1 - t) + 30 * t), int(60 * (1 - t) + 170 * t), 60, 220]
+
+
+# --- extra outputs written by real-data runs (all optional: views degrade when a file is missing) -------------
+
+def read_json(name: str, directory: str | Path | None = None, default=None):
+    p = Path(directory or output_dir()) / name
+    return json.loads(p.read_text()) if p.exists() else default
+
+
+def read_table(name: str, directory: str | Path | None = None, ts_cols: tuple[str, ...] = ("ts",)) -> pd.DataFrame | None:
+    """Optional table in the output directory (.csv or .parquet); None when absent. Timestamp columns -> UTC."""
+    p = Path(directory or output_dir()) / name
+    if not p.exists():
+        return None
+    df = pd.read_csv(p) if p.suffix == ".csv" else pd.read_parquet(p)
+    for c in ts_cols:
+        if c in df.columns:
+            df[c] = pd.to_datetime(df[c], utc=True)
+    return df
+
+
+def tid_labels(ids) -> dict[str, str]:
+    """Short display names T-01, T-02, ... for (synthetic) transformer ids, stable by sorted id."""
+    return {t: f"T-{i + 1:02d}" for i, t in enumerate(sorted(set(ids)))}
+
+
+def haversine_km(lat1, lon1, lat2, lon2):
+    import numpy as np
+
+    p1, p2 = np.radians(lat1), np.radians(lat2)
+    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * np.arcsin(np.sqrt(a))
+
+
+_CRITICAL = ("transformer_overload:", "operations_failure", "model_failure", "input_unusable", "planning_unavailable")
+_WARNING = ("grid_violation", "low_confidence", "unmet_demand", "input_quality", "explanation_failure",
+            "forecast uses fallback", "grid_zone_missing")
+
+
+def severity(message: str) -> str:
+    """critical / warning / info, from the alert's kind prefix (as written by gridsight.run)."""
+    if message.startswith(_CRITICAL):
+        return "critical"
+    if message.startswith(_WARNING):
+        return "warning"
+    return "info"
+
+
+def actions_path(directory: str | Path | None = None) -> Path:
+    return Path(directory or output_dir()) / "human_actions.json"
+
+
+def load_actions(directory: str | Path | None = None) -> list[dict]:
+    p = actions_path(directory)
+    return json.loads(p.read_text()) if p.exists() else []
+
+
+def record_action(subject: str, action: str, directory: str | Path | None = None) -> dict:
+    """Append a human decision (review queue / candidate site) to human_actions.json next to the run outputs."""
+    entry = {"ts": pd.Timestamp.now(tz="UTC").isoformat(), "subject": subject, "action": action}
+    entries = load_actions(directory) + [entry]
+    actions_path(directory).write_text(json.dumps(entries, indent=2))
+    return entry

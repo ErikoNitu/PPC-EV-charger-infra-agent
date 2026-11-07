@@ -93,3 +93,21 @@ def test_only_evaluation_reads_test_split():
             continue
         txt = p.read_text()
         assert 'splits["test"]' not in txt and "splits['test']" not in txt, p
+
+
+def test_save_load_roundtrip_predicts_identically(tmp_path):
+    """GRI-49: the pipeline loads the model `make train` saved; predictions must not change."""
+    from gridsight.models.datasets import synthetic_history
+    from gridsight.models.lgbm import LGBMQuantile
+
+    d = synthetic_history("2099-01-01", "2099-02-28", n_sites=2)
+    m = LGBMQuantile(dict(n_estimators=20, num_leaves=7), seed=1)
+    m.fit(d["site_hourly"], d["weather"], train_end=pd.Timestamp("2099-02-20", tz="UTC"))
+    m.update_history(d["site_hourly"], d["weather"])
+    m.save(tmp_path / "model")
+    m2 = LGBMQuantile.load(tmp_path / "model")
+    m2.update_history(d["site_hourly"], d["weather"])
+    start = pd.Timestamp("2099-02-21", tz="UTC")
+    a = m.predict(["synth_site0", "synth_site1"], start)
+    b = m2.predict(["synth_site0", "synth_site1"], start)
+    pd.testing.assert_frame_equal(a, b)

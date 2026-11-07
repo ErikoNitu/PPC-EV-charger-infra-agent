@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from gridsight.contracts.schemas import validate
-from gridsight.features.model_a import FEATURE_SETS, build_features, build_training_frame
+from gridsight.features.model_a import CALENDAR_OF, FEATURE_SETS, build_features, build_training_frame
 
 QUANTILES = {"p10": 0.1, "p50": 0.5, "p90": 0.9}
 DEFAULT_PARAMS = dict(n_estimators=300, learning_rate=0.05, num_leaves=15, min_child_samples=20,
@@ -23,7 +23,8 @@ class LGBMQuantile:
     def __init__(self, params: dict | None = None, seed: int = 42, version: str = "lgbm_quantile_v1",
                  features: str = "base") -> None:
         self.features = FEATURE_SETS[features]
-        self.calendar = features == "calendar"
+        self.feature_set = features
+        self.calendar = CALENDAR_OF[features]
         self.params = {**DEFAULT_PARAMS, **(params or {})}
         self.seed = seed
         self.version = version
@@ -33,7 +34,7 @@ class LGBMQuantile:
 
     @staticmethod
     def training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None,
-                       train_end: pd.Timestamp | None = None, calendar: bool = False) -> pd.DataFrame:
+                       train_end: pd.Timestamp | None = None, calendar: bool | str = False) -> pd.DataFrame:
         """Features + target for daily issue times using rows with ts < train_end (reusable across fits)."""
         sh = site_hourly if train_end is None else site_hourly[site_hourly.ts < pd.Timestamp(train_end)]
         first = (sh.ts.min() + pd.Timedelta(hours=WARMUP_H)).ceil("D")
@@ -73,6 +74,31 @@ class LGBMQuantile:
         out = pd.DataFrame({"entity_id": f.entity_id, "ts": f.ts, "p10": q[:, 0], "p50": q[:, 1], "p90": q[:, 2],
                             "model_version": self.version, "is_fallback": False})
         return validate("forecast", out)
+
+    def save(self, directory) -> None:
+        """Write the three boosters plus metadata (no history: callers supply it via update_history)."""
+        import json
+        from pathlib import Path
+
+        d = Path(directory)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, booster in self.models.items():
+            booster.save_model(str(d / f"booster_{name}.txt"))
+        (d / "model_meta.json").write_text(json.dumps(
+            {"params": self.params, "seed": self.seed, "version": self.version, "features": self.feature_set}, indent=2))
+
+    @classmethod
+    def load(cls, directory) -> "LGBMQuantile":
+        import json
+        from pathlib import Path
+
+        import lightgbm as lgb
+
+        d = Path(directory)
+        meta = json.loads((d / "model_meta.json").read_text())
+        m = cls(meta["params"], seed=meta["seed"], version=meta["version"], features=meta["features"])
+        m.models = {name: lgb.Booster(model_file=str(d / f"booster_{name}.txt")) for name in QUANTILES}
+        return m
 
     def explain(self, forecast: pd.DataFrame) -> pd.DataFrame:
         imp = self.models["p50"].feature_importance("gain")

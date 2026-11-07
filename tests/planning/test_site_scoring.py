@@ -111,3 +111,23 @@ def test_works_with_synthetic_generator_grid():
     h3 = d["cells"].h3_id.iloc[0]
     out = SitePlanner().score(d["cells"].iloc[[0]], _forecast(h3, 15.0), grid, ["AC22"])
     validate("site_assessment", out)
+
+
+def test_rescore_financials_matches_planner_and_reacts_to_capex(setup):
+    """Dashboard what-if: unchanged assumptions reproduce the planner; higher capex lowers NPV."""
+    import copy
+
+    from gridsight.contracts.config import load_config
+    from gridsight.planning.site_scoring import rescore_financials
+
+    planner, cells, fc, grid = setup
+    sa = planner.score(cells, fc, grid)
+    fin = copy.deepcopy(load_config()["financial"])
+    same = rescore_financials(sa, fin)
+    pd.testing.assert_frame_equal(same, sa, check_exact=False, rtol=1e-9)
+    fin["charger_types"]["DC50"]["capex_eur"] *= 2
+    dearer = rescore_financials(sa, fin)
+    dc = sa.charger_type == "DC50"
+    assert (dearer.npv_eur[dc] < sa.npv_eur[dc]).all()
+    assert (dearer.npv_eur[~dc] == sa.npv_eur[~dc]).all()
+    assert (dearer.feasible == sa.feasible).all()

@@ -10,8 +10,13 @@ Output (`--out DIR/ghsl_population.parquet`): h3_id, city, population (persons p
 pixels whose centre falls in the cell). Only `population` is owned by this fetcher; the other `cells`
 columns come from D5 and the grid/charger sources and are merged by h3_id.
 
-Reading the raster needs `rasterio` (imported lazily, not a project dependency). Tests do not need it:
+Reading the raster needs `rasterio` (imported lazily; `pip install -e ".[geo]"`). Tests do not need it:
 they run on a synthetic pixel fixture and never touch the network.
+
+By default (`--remote`, kept as an explicit flag) `main` reads only the city window of the bucket GeoTIFF over HTTP range requests (the file is internally
+tiled, 512x512 blocks) instead of downloading all 12 GB. The global file's sha256 cannot be checked that way,
+so the output is compared with the result of the full, checksum-verified run recorded in data/manifest.yaml
+(VERIFIED_OUTPUTS); a mismatch is reported, not hidden.
 """
 from __future__ import annotations
 
@@ -34,6 +39,8 @@ EXPECTED_SIZE = 12_047_498_632
 EXPECTED_SHA256 = "e4420c488de9483bc93498f5718367d71a9f85f72c8f94f33f495252cecd2561"
 USER_AGENT = "gridsight-hackathon/0.1 (data-fetch workflow)"
 OUT_NAME = "ghsl_population.parquet"
+# Output of the full, checksum-verified run (data/manifest.yaml, ghsl_population_ghs_pop_r2023a.run)
+VERIFIED_OUTPUTS = {("bucharest", (44.33, 25.97, 44.55, 26.23), 8): (687, 2076164)}
 
 Downloader = Callable[[str, Path], None]
 
@@ -126,6 +133,23 @@ def fetch(city: str, bbox, res: int, raster: Path, sha256: str = EXPECTED_SHA256
     return aggregate(city, bbox, res, lats, lons, pop)
 
 
+def fetch_remote(city: str, bbox, res: int, url: str = SOURCE_URL) -> pd.DataFrame:
+    """Aggregate the bbox window read remotely (GDAL /vsicurl/ range requests); no full download."""
+    lats, lons, pop = read_window(f"/vsicurl/{url}", bbox)
+    return aggregate(city, bbox, res, lats, lons, pop)
+
+
+def verify_against_full_run(df: pd.DataFrame, city: str, bbox, res: int) -> str:
+    """Compare row count and total population with the recorded full run; returns a status line."""
+    ref = VERIFIED_OUTPUTS.get((city, tuple(float(x) for x in bbox), int(res)))
+    if ref is None:
+        return "no recorded full run for this city/bbox/resolution; output not cross-checked"
+    rows, total = len(df), round(float(df.population.sum()))
+    if (rows, total) != ref:
+        raise ValueError(f"remote read gives {rows} rows / {total} people; the verified full run gave {ref}")
+    return f"matches the verified full run ({rows} rows, {total} people)"
+
+
 def check_contract(df: pd.DataFrame) -> pd.DataFrame:
     """Validate against the `cells` contract; columns owned by other fetchers get neutral placeholders."""
     from gridsight.contracts.schemas import validate
@@ -141,9 +165,17 @@ def main(argv=None) -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--config", default="configs/default.yaml", type=Path)
     ap.add_argument("--raster", default=Path("data/raw/ghsl") / RASTER_NAME, type=Path)
+    ap.add_argument("--remote", action="store_true", default=True,
+                    help="read only the city window over HTTP (default; no 12 GB download)")
+    ap.add_argument("--download", dest="remote", action="store_false",
+                    help="download and sha256-verify the full 12 GB raster first")
     a = ap.parse_args(argv)
     cfg = yaml.safe_load(a.config.read_text())
-    df = check_contract(fetch(cfg["city"], cfg["bbox"], cfg["h3_resolution"], a.raster))
+    if a.remote:
+        df = check_contract(fetch_remote(cfg["city"], cfg["bbox"], cfg["h3_resolution"]))
+        print("population_ghsl (remote):", verify_against_full_run(df, cfg["city"], cfg["bbox"], cfg["h3_resolution"]))
+    else:
+        df = check_contract(fetch(cfg["city"], cfg["bbox"], cfg["h3_resolution"], a.raster))
     a.out.mkdir(parents=True, exist_ok=True)
     target = a.out / OUT_NAME
     df.to_parquet(target, index=False)

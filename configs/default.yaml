@@ -3,9 +3,12 @@ bbox: [44.33, 25.97, 44.55, 26.23]   # south, west, north, east
 h3_resolution: 8
 seeds: {global: 42}
 splits:                     # test range readable ONLY by gridsight.models.evaluation
-  train: ["2018-01-01", "2019-12-31"]
-  val:   ["2020-01-01", "2020-03-31"]
-  test:  ["2020-04-01", "2020-06-30"]
+  # Approved 2026-11-07: test moved off the COVID lockdown quarter to a normal-demand quarter.
+  train: ["2017-10-08", "2019-06-30"]
+  val:   ["2019-07-01", "2019-09-30"]
+  test:  ["2019-10-01", "2019-12-31"]
+stress_windows:             # reported separately by gridsight.models.evaluation, never used for tuning
+  covid_2020q2: ["2020-04-01", "2020-06-30"]   # Palo Alto sessions fell ~80% vs 2020Q1 (shelter-in-place)
 confidence:
   max_interval_width_ratio: 1.5   # (p90-p10)/max(p50,eps) above this -> human review
   min_history_hours: 168

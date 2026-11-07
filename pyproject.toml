@@ -3,10 +3,11 @@ name = "gridsight"
 version = "0.1.0"
 requires-python = ">=3.11"
 
-dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4", "scipy", "lightgbm", "numba"]
+dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4", "scipy", "lightgbm", "numba", "holidays"]
 
 [project.optional-dependencies]
 app = ["streamlit", "pydeck"]
+geo = ["rasterio"]   # GHSL population fetcher only
 dev = ["pytest", "ruff", "streamlit", "pydeck"]
 
 [tool.setuptools.packages.find]

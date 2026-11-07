@@ -20,14 +20,15 @@ def write_alerts(alerts: list[dict], path: str | Path) -> None:
 
 
 def write_report(city: str, date: str, decisions: pd.DataFrame, alerts: list[dict],
-                 path: str | Path) -> None:
+                 path: str | Path, *, data_note: str | None = None, sections: list[str] | None = None) -> None:
     # An empty decisions frame may lack the `status` column entirely; count it as zero.
     statuses = decisions["status"] if "status" in decisions.columns else pd.Series([], dtype=object)
     n_review = int((statuses == "human_review").sum())
     lines = [f"# GridSight report: {city} {date}", "",
-             "Stub pipeline on SYNTHETIC data.", "",
+             data_note or "Stub pipeline on SYNTHETIC data.", "",
              f"- Decisions: {len(decisions)} ({n_review} need human review)",
              f"- Alerts: {len(alerts)}", ""]
+    lines += sections or []
     Path(path).write_text("\n".join(lines))
 
 
@@ -45,11 +46,12 @@ def _md_table(headers: list[str], rows: list[list[str]]) -> list[str]:
 
 def write_investment_report(city: str, date: str, assessments: pd.DataFrame | None,
                             selection: pd.DataFrame, path: str | Path, *, budget_eur: float, n_sites: int,
-                            low_confidence: float, unavailable: str | None = None) -> None:
+                            low_confidence: float, unavailable: str | None = None,
+                            data_note: str | None = None) -> None:
     """Markdown investment report built from `site_assessment` rows and the portfolio selection."""
     lines = [f"# GridSight investment report: {city} {date}", "",
-             "SYNTHETIC data. Demand per cell is a heuristic (flat profile from `label_kwh`), "
-             "not a model forecast, so confidence is discounted.", ""]
+             data_note or ("SYNTHETIC data. Demand per cell is a heuristic (flat profile from `label_kwh`), "
+                           "not a model forecast, so confidence is discounted."), ""]
     if assessments is None:
         lines += [f"Planning unavailable: {unavailable}", ""]
         Path(path).write_text("\n".join(lines))
