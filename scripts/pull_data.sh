@@ -27,13 +27,23 @@ if [ -z "$TAG" ]; then
   exit 1
 fi
 
-mkdir -p "$DEST"
-gh release download "$TAG" --pattern '*.parquet' --pattern 'SHA256SUMS' --dir "$DEST" --clobber
+# Assets are flat: <folder>__<name>.parquet is restored to <folder>/<name>.parquet (see data-fetch.yml).
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+gh release download "$TAG" --pattern '*.parquet' --pattern 'SHA256SUMS' --dir "$TMP" --clobber
 
-if [ -f "$DEST/SHA256SUMS" ]; then
-  (cd "$DEST" && sha256sum -c SHA256SUMS)
+if [ -f "$TMP/SHA256SUMS" ]; then
+  (cd "$TMP" && (sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS))
 else
   echo "pull_data: warning: $TAG has no SHA256SUMS, skipping checksum verification" >&2
 fi
+
+mkdir -p "$DEST"
+for f in "$TMP"/*.parquet; do
+  name="$(basename "$f")"
+  rel="${name//__//}"
+  mkdir -p "$DEST/$(dirname "$rel")"
+  mv "$f" "$DEST/$rel"
+done
 
 echo "pull_data: $TAG downloaded to $DEST"

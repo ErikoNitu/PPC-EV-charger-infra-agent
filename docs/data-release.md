@@ -12,6 +12,9 @@ make data         # downloads the newest data-vN release into data/processed/
 DATA_TAG=data-v1 make data   # a specific release
 ```
 
+Release assets are flat: a file in a subfolder is uploaded as `<folder>__<name>.parquet` (for example
+`palo_alto__site_hourly.parquet`) and `make data` restores the folder. OPCOM prices are never released.
+
 `make data` needs the GitHub CLI (`gh`) logged in to an account that can read the repository.
 It verifies `SHA256SUMS` when the release has one. The downloaded files are git-ignored.
 

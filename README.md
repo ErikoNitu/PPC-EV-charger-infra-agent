@@ -16,11 +16,28 @@ Needs Python 3.11+ on Linux/macOS/WSL.
 
 ```bash
 make setup                 # .venv with all dependencies
-make data FETCH=1          # download and process the real data into data/processed/ (about 2 minutes, no keys needed)
+make data                  # pull the newest data-vN release into data/processed/ (needs the GitHub CLI `gh`, logged in)
+# or, instead of `make data`: make data FETCH=1  re-fetches from the sources (about 2 minutes, no keys needed)
 make train                 # tune Model A on validation, save the model (about 7 minutes)
 make eval                  # test-set metrics, full pipeline run, rebuild reports/
 make app                   # dashboard at http://localhost:8501
 ```
+
+### Data release
+
+`make data` needs the [GitHub CLI](https://cli.github.com) (`gh`) logged in to an account that can read this repository.
+It downloads the processed parquet files of the newest `data-vN` release (`DATA_TAG=data-v1 make data` for a
+specific one), checks `SHA256SUMS`, and writes them to `data/processed/`. The release holds sessions (Palo Alto),
+weather and PV profile, stations (OSM, plus OpenChargeMap when the key was set), OSM POIs and roads, and GHSL
+population. It does **not** contain OPCOM prices (internal use only, `WITH_OPCOM=0`). Without them the pipeline
+uses a flat default price of 110 EUR/MWh and flags it in the run notes: ENTSO-E prices are not read by the
+pipeline yet, so they are not used even when `ENTSOE_API_TOKEN` is set. Maintainers publish a release with the
+data-fetch workflow ([docs/data-release.md](docs/data-release.md)).
+
+Data attribution: contains data from the City of Palo Alto open data portal (ODC PDDL); (c) OpenStreetMap
+contributors (ODbL 1.0); Open Charge Map and its contributors (CC BY 4.0), with providers Voltrelli and EV PLUG
+(CC0 by data sharing agreement); GHSL GHS-POP R2023A, European Commission JRC (CC BY 4.0); weather data by
+Open-Meteo.com (CC BY 4.0); PVGIS (c) European Communities, 2001-2026. Licences: [DATA_SOURCES.md](DATA_SOURCES.md).
 
 `make run` re-runs only the pipeline. Without `make data FETCH=1`, every command falls back to synthetic data, so
 the repo works on a clean clone without network access (this is what CI runs).

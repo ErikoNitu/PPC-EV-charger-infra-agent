@@ -58,14 +58,35 @@ jobs:
       - name: Publish release asset
         run: |
           set -euo pipefail
+          # Release assets are flat. A file in a subfolder is uploaded as <folder>__<name>
+          # (palo_alto/site_hourly.parquet -> palo_alto__site_hourly.parquet); scripts/pull_data.sh undoes this.
+          mkdir -p release
+          while IFS= read -r f; do
+            rel="${f#data/processed/}"
+            cp "$f" "release/${rel//\//__}"
+          done < <(find data/processed -name '*.parquet' | sort)
           shopt -s nullglob
-          files=(data/processed/*.parquet)
+          files=(release/*.parquet)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::no parquet files were produced in data/processed/"
             exit 1
           fi
-          (cd data/processed && sha256sum *.parquet > SHA256SUMS)
-          gh release create "$TAG" "${files[@]}" data/processed/SHA256SUMS \
+          if [ -e release/prices_opcom.parquet ]; then
+            echo "::error::OPCOM prices must never be released"
+            exit 1
+          fi
+          (cd release && sha256sum *.parquet > SHA256SUMS)
+          cat > release-notes.md <<EOF2
+          Processed GridSight data, built by data-fetch run ${GITHUB_RUN_ID} at commit ${GITHUB_SHA}. Pull with: make data
+
+          OPCOM prices are not included (internal use only). Without them the pipeline uses a flat, flagged default price.
+
+          Contains data from: City of Palo Alto open data (ODC PDDL); (c) OpenStreetMap contributors (ODbL 1.0, derived tables stay under ODbL);
+          Open Charge Map and its contributors (CC BY 4.0), providers Voltrelli and EV PLUG (CC0 by data sharing agreement);
+          GHSL GHS-POP R2023A, European Commission JRC (CC BY 4.0); weather data by Open-Meteo.com (CC BY 4.0);
+          PVGIS (c) European Communities, 2001-2026. Details: DATA_SOURCES.md.
+          EOF2
+          gh release create "$TAG" "${files[@]}" release/SHA256SUMS \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
-            --notes "Processed GridSight data, built by data-fetch run ${GITHUB_RUN_ID} at commit ${GITHUB_SHA}. Pull with: make data"
+            --notes-file release-notes.md
