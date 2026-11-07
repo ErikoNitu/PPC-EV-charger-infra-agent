@@ -24,5 +24,14 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "context7@anthropic-plugin-directory": true,
+    "frontend-design@anthropic-plugin-directory": true,
+    "mattpocock-skills@claude-plugins-official": true,
+    "superpowers@anthropic-plugin-directory": true,
+    "playwright@anthropic-plugin-directory": true,
+    "claude-md-management@anthropic-plugin-directory": true,
+    "github@anthropic-plugin-directory": true
   }
 }
