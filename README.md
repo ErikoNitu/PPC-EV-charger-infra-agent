@@ -85,6 +85,26 @@ The pages below are read from `outputs/` (the **Run agent** button re-runs the p
 - **Agent log:** the run's stages and timings, alerts by severity, the human-review queue (decisions are recorded
   in `outputs/human_actions.json`), input checks, and every decision with its constraint and SHAP attributions.
 
+**Dashboard controls:** “Add to plan” pins a candidate in the Investment portfolio; the same budget, spacing,
+charger-type and transformer constraints still apply. Remove a pinned site in Investment if it conflicts with
+edited assumptions. Financial settings survive page navigation, and the investment download reflects the
+currently displayed method, portfolio and assumptions. Charger-specific tariffs are editable separately from
+the default tariff. “Send to human review” adds the candidate to Agent log; an override requires a reason.
+Reviews and manual plan choices belong to the current run, so an approval never carries over to a new run that
+reuses a decision ID. The full action history stays in `human_actions.json`; legacy entries without a run ID
+remain in the audit file but do not resolve current reviews. Review actions do not dispatch commands to hardware.
+
+The Operations controller selector updates the timeline, explanation and CSV/JSON exports as well as the KPIs.
+Older runs without `schedule_uncontrolled.csv` need a rerun to enable the uncontrolled timeline and exports.
+“Run agent” regenerates a consistent demo bundle when no real data is present. Pipeline generation failures
+preserve the previous results; successful reruns remove obsolete pipeline files while keeping saved models and
+the human audit history.
+
+To use a separate output directory, run `GRIDSIGHT_OUTPUT_DIR=/path/to/run make app`. The site assessment defaults
+to that directory too; `GRIDSIGHT_SITE_ASSESSMENT` optionally overrides its path (`.parquet` or `.csv`). Startup
+and “Run agent” use the same paths. The dashboard reflows on tablet and phone screens; wide tables scroll inside
+their cards rather than widening the page.
+
 ## Models and evaluation
 
 - **Model A (day-ahead site demand).** Trained on 3 years of real Palo Alto sessions (11 sites). Time-based

@@ -71,14 +71,14 @@ def _grid_caption(ctx: Ctx) -> str:
 
 def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
     lyr = []
-    if layers["demand"] and ctx.cells is not None:
+    if layers["demand"] and ctx.cells is not None and not ctx.cells.empty:
         c = ctx.cells[["h3_id", "label_kwh"]].copy()
         q = c.label_kwh.rank(pct=True).fillna(0)
         c["color"] = [DEMAND_RAMP[min(int(v * 5), 4)] + [170] for v in q]
         c["kwh"] = c.label_kwh.round(0)
         lyr.append(pdk.Layer("H3HexagonLayer", c, get_hexagon="h3_id", get_fill_color="color", stroked=True, extruded=False,
                              get_line_color=[255, 255, 255, 120], line_width_min_pixels=0.5, pickable=True))
-    if layers["zones"] and ctx.zones is not None and ctx.headroom is not None:
+    if layers["zones"] and ctx.zones is not None and not ctx.zones.empty and ctx.headroom is not None and not ctx.headroom.empty:
         z = ctx.headroom.copy()
         par = ctx.zones.assign(parent=ctx.zones.h3_id.map(lambda x: h3.cell_to_parent(x, 7)))
         z = z.merge(par.drop_duplicates("transformer_id")[["transformer_id", "parent"]], on="transformer_id")
@@ -110,7 +110,7 @@ def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
                              get_radius=12, radius_units="'pixels'", pickable=True))
         lyr.append(pdk.Layer("TextLayer", pts, get_position="[lon, lat]", get_text="label", get_size=13,
                              get_color="ink", font_weight=700))
-    if ctx.cells is not None:
+    if ctx.cells is not None and not ctx.cells.empty:
         ll = np.array([h3.cell_to_latlng(c) for c in ctx.cells.h3_id])
     else:
         ll = pts[["lat", "lon"]].to_numpy() if len(pts) else np.array([[44.4268, 26.1025]])
@@ -183,12 +183,17 @@ def _detail(ctx: Ctx, ranked: pd.DataFrame) -> str | None:
         md('<div class="gs-sub" style="margin-top:8px">P10/P90 are the heuristic\'s fixed band (x0.8 / x1.25), '
            "not a model interval.</div>")
         c1, c2 = st.columns(2)
-        if c1.button("Add to plan", key="add_plan", type="primary", width="stretch"):
+        in_plan = (cid, r.charger_type) in data.planned_sites(ctx.out)
+        if in_plan:
+            st.success("Added to your investment plan.")
+        if c1.button("Add to plan", key="add_plan", type="primary", width="stretch", disabled=in_plan or not r.feasible):
             data.record_action(f"site:{cid}:{r.charger_type}", "add_to_plan", ctx.out)
-            st.toast(f"{cell_name(cid, ctx.names)} added to the plan (human_actions.json)")
+            st.rerun()
         if c2.button("Send to human review", key="send_review", width="stretch"):
-            data.record_action(f"site:{cid}:{r.charger_type}", "send_to_review", ctx.out)
-            st.toast(f"{cell_name(cid, ctx.names)} sent to human review (human_actions.json)")
+            data.record_action(f"site:{cid}:{r.charger_type}", "send_to_review", ctx.out,
+                               details={"confidence": float(r.confidence), "npv_eur": float(r.npv_eur),
+                                        "score": float(r.score), "feasible": bool(r.feasible)})
+            st.success(f"{cell_name(cid, ctx.names)} is in the Agent log review queue.")
     if ctx.cells is not None and cid in set(ctx.cells.h3_id):
         cell = ctx.cells[ctx.cells.h3_id == cid].iloc[0]
         vals = {"poi_retail": cell.poi_retail, "poi_office": cell.poi_office, "poi_restaurant": cell.poi_restaurant,
@@ -209,6 +214,10 @@ def _detail(ctx: Ctx, ranked: pd.DataFrame) -> str | None:
     return cid
 
 
+def _open_investment() -> None:
+    st.session_state.nav = "Investment"
+
+
 def render(ctx: Ctx) -> None:
     if ctx.sa is None:
         st.error(ctx.sa_error or "No site assessment found.")
@@ -216,7 +225,8 @@ def render(ctx: Ctx) -> None:
     if ctx.dropped_ids:
         st.warning(f"{len(ctx.dropped_ids)} site id(s) are not valid H3 cells and cannot be mapped: "
                    + ", ".join(ctx.dropped_ids[:5]))
-    left, mid, right = st.columns([1.05, 3.1, 1.5], gap="medium")
+    with st.container(key="map_layout"):
+        left, mid, right = st.columns([1.05, 3.1, 1.5], gap="medium")
     with left:
         layers, ctype, feasible = _left(ctx, sorted(ctx.sa.charger_type.unique()))
     ranked = ranked_sites(ctx.sa, ctype, feasible)
@@ -227,9 +237,7 @@ def render(ctx: Ctx) -> None:
         md('<h2 style="margin:0">Where to build next</h2>')
         md(f'<div class="gs-sub" style="margin:4px 0 10px">{min(N_SHOWN, len(ranked))} ranked candidates across '
            f'{n_cells:,} H3 cells · grid checked with pandapower at the forecast peak</div>')
-        if st.button("Open investment plan", key="open_invest", type="primary"):
-            st.session_state.nav = "Investment"
-            st.rerun()
+        st.button("Open investment plan", key="open_invest", type="primary", on_click=_open_investment)
         if ranked.empty:
             st.info("No sites match the filters.")
             return

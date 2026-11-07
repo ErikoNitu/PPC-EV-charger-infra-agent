@@ -63,7 +63,7 @@ class SitePlanner:
 
         capacity_kwh = power * finance.HOURS_PER_YEAR * finance.assumption(self.fin, "max_utilisation")
         comp = {
-            "financial": float(np.clip(npv_eur / float(charger["capex_eur"]), 0.0, 1.0)),
+            "financial": _financial_score(npv_eur, float(charger["capex_eur"])),
             "demand": float(np.clip(annual_kwh / capacity_kwh, 0.0, 1.0)),
             "grid": float(np.clip(min_headroom / power, 0.0, 1.0)) if feasible else 0.0,
             "access": float(np.clip(1.0 - cell.dist_main_road_m / DIST_SCALE_M, 0.0, 1.0)),
@@ -121,7 +121,7 @@ def rescore_financials(assessments: pd.DataFrame, fin: dict) -> pd.DataFrame:
         npv_eur = finance.npv(flows, float(fin["discount_rate"]))
         capacity = float(charger["power_kw"]) * finance.HOURS_PER_YEAR * finance.assumption(fin, "max_utilisation")
         comp = dict(b["components"])
-        comp["financial"] = float(np.clip(npv_eur / float(charger["capex_eur"]), 0.0, 1.0))
+        comp["financial"] = _financial_score(npv_eur, float(charger["capex_eur"]))
         comp["demand"] = float(np.clip(annual / capacity, 0.0, 1.0))
         weights = b.get("weights", WEIGHTS)
         b["components"] = comp
@@ -130,3 +130,8 @@ def rescore_financials(assessments: pd.DataFrame, fin: dict) -> pd.DataFrame:
                                score_breakdown=json.dumps(b)))
     out = pd.DataFrame(rows, columns=assessments.columns).astype(assessments.dtypes.to_dict())
     return validate("site_assessment", out)
+
+
+def _financial_score(npv_eur: float, capex_eur: float) -> float:
+    """A fully subsidised charger has no capex denominator; profitable cases receive full credit."""
+    return float(np.clip(npv_eur / capex_eur, 0.0, 1.0)) if capex_eur > 0 else float(npv_eur > 0)

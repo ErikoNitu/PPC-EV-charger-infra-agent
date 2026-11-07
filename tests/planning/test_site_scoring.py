@@ -131,3 +131,15 @@ def test_rescore_financials_matches_planner_and_reacts_to_capex(setup):
     assert (dearer.npv_eur[dc] < sa.npv_eur[dc]).all()
     assert (dearer.npv_eur[~dc] == sa.npv_eur[~dc]).all()
     assert (dearer.feasible == sa.feasible).all()
+
+
+def test_zero_capex_can_be_scored_and_rescored(setup):
+    from gridsight.planning.site_scoring import rescore_financials
+
+    _, cells, fc, grid = setup
+    cfg = load_config()
+    cfg["financial"]["charger_types"]["AC22"]["capex_eur"] = 0.0
+    sa = SitePlanner(cfg).score(cells, fc, grid, ["AC22"])
+    assert np.isfinite(sa.score).all()
+    assert (sa.payback_years == 0).all()
+    pd.testing.assert_frame_equal(rescore_financials(sa, cfg["financial"]), sa)

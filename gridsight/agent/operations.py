@@ -23,6 +23,7 @@ HEADROOM_MARGIN = 0.95   # same default as simulate_hub_lp: the LP sees 95% of t
 @dataclass
 class OpsResult:
     schedule: pd.DataFrame            # LP schedule (`schedule` contract)
+    schedule_uncontrolled: pd.DataFrame
     kpis: pd.DataFrame                # one row per controller
     grid_check: pd.DataFrame          # hub transformer under the LP schedule (`grid_check_result`)
     grid_check_uncontrolled: pd.DataFrame
@@ -95,7 +96,7 @@ def operate_hub(ops, grid_zones: pd.DataFrame, prices: pd.DataFrame, pv: pd.Data
 
     iso = ts[0].isoformat()
     alerts = []
-    if chk_unc.overload.any():
+    if chk_unc.overload.any() and not chk_lp.overload.any():
         peak_lp = table.loc["lp_p90", "peak_demand_kw"]
         alerts.append(dict(ts=iso, type="alert", message=(
             f"transformer_overload_avoided: {tid} forecast at {chk_unc.loading_pct.max():.0f}% load "
@@ -128,5 +129,9 @@ def operate_hub(ops, grid_zones: pd.DataFrame, prices: pd.DataFrame, pv: pd.Data
             "pv_kwp": PV_KWP, "battery": "off", "headroom_margin": HEADROOM_MARGIN,
             "analogue_date": str(ops.analogue_date.date()), "source_site": ops.hub_site,
             "rating_synthetic_demo": bool(getattr(ops, "transformer_kva", None)), "catalog_kva": catalog_kva}
-    return OpsResult(schedule=lp, kpis=table, grid_check=chk_lp, grid_check_uncontrolled=chk_unc, alerts=alerts,
+    station_of = sess.set_index("session_id").station_id
+    unc = unc.assign(charger_id=unc.charger_id.map(station_of))
+    unc = unc.groupby(["hub_id", "charger_id", "ts"], as_index=False).agg(
+        power_kw=("power_kw", "sum"), binding_constraint=("binding_constraint", lambda tags: "departure" if "departure" in set(tags) else "none"))
+    return OpsResult(schedule=lp, schedule_uncontrolled=unc, kpis=table, grid_check=chk_lp, grid_check_uncontrolled=chk_unc, alerts=alerts,
                      timeseries=timeseries, sessions=sessions, meta=meta)

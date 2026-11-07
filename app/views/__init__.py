@@ -23,6 +23,7 @@ class Ctx:
     run_meta: dict = field(default_factory=dict)
     tid: dict = field(default_factory=dict)     # transformer id -> T-01 style label
     names: dict = field(default_factory=dict)   # h3_id -> OSM neighbourhood / sector name (real runs only)
+    load_errors: list[str] = field(default_factory=list)
 
     @property
     def real(self) -> bool:
@@ -40,6 +41,22 @@ def synthetic_banner(ctx: Ctx) -> str | None:
 
 def load_ctx() -> Ctx:
     out = data.output_dir()
+    errors = []
+
+    def optional(name: str, ts_cols: tuple[str, ...] = ("ts",)):
+        try:
+            return data.read_table(name, out, ts_cols=ts_cols)
+        except Exception as exc:  # noqa: BLE001 - allow navigation and regeneration with damaged optional output
+            errors.append(f"Could not load {out / name}: {exc}")
+            return None
+
+    try:
+        meta = data.read_json("run_meta.json", out, {}) or {}
+        if not isinstance(meta, dict):
+            raise ValueError("expected a JSON object")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"Could not load {out / 'run_meta.json'}: {exc}")
+        meta = {}
     sa, err = None, None
     path = data.site_assessment_path()
     try:
@@ -55,14 +72,14 @@ def load_ctx() -> Ctx:
         ok = sa.h3_id.map(lambda c: bool(h3.is_valid_cell(c)) if isinstance(c, str) else False)
         dropped = sorted(set(sa.h3_id[~ok]))
         sa = sa[ok].reset_index(drop=True)
-    zones = data.read_table("grid_zones.csv", out, ts_cols=())
-    head = data.read_table("transformer_headroom.csv", out, ts_cols=("peak_ts",))
-    ids = list(zones.transformer_id) if zones is not None else []
-    nm = data.read_table("cell_names.csv", out, ts_cols=())
+    zones = optional("grid_zones.csv", ts_cols=())
+    head = optional("transformer_headroom.csv", ts_cols=("peak_ts",))
+    ids = list(zones.transformer_id) if zones is not None and "transformer_id" in zones else []
+    nm = optional("cell_names.csv", ts_cols=())
     names = dict(zip(nm.h3_id, nm.name)) if nm is not None and {"h3_id", "name"} <= set(nm.columns) else {}
-    return Ctx(out=out, sa=sa, sa_error=err, dropped_ids=dropped, cells=data.read_table("cells.parquet", out, ts_cols=()),
-               stations=data.read_table("stations.parquet", out, ts_cols=()), zones=zones, headroom=head,
-               run_meta=data.read_json("run_meta.json", out, {}) or {}, tid=data.tid_labels(ids), names=names)
+    return Ctx(out=out, sa=sa, sa_error=err, dropped_ids=dropped, cells=optional("cells.parquet", ts_cols=()),
+               stations=optional("stations.parquet", ts_cols=()), zones=zones, headroom=head,
+               run_meta=meta, tid=data.tid_labels(ids), names=names, load_errors=errors)
 
 
 def cell_label(h3_id: str) -> str:

@@ -71,7 +71,7 @@ class _Problem:
         idx = {c: i for i, c in enumerate(cells)}
         ci = np.array([idx[c] for c in cand.h3_id], dtype=int)
         # conflict[i, j]: rows i and j may not both be selected (same cell, or too close)
-        self.conflict = (dmat[np.ix_(ci, ci)] < min_dist_m) if self.n else np.zeros((0, 0), bool)
+        self.conflict = ((dmat[np.ix_(ci, ci)] < min_dist_m) | (ci[:, None] == ci[None, :]))
         np.fill_diagonal(self.conflict, False)
         tid = [(transformer_of or {}).get(c, f"cell:{c}") for c in cand.h3_id]
         self.tid = np.array(tid, dtype=object)
@@ -91,28 +91,47 @@ def _result(cand: pd.DataFrame, chosen: list[int], columns) -> pd.DataFrame:
     return cand.loc[sorted(chosen), list(columns)].reset_index(drop=True)
 
 
+def _required(prob: _Problem, required: list[tuple[str, str]] | None, budget: float, n_sites: int) -> list[int]:
+    """Validate manually pinned sites against the same constraints as automatic choices."""
+    indices = {(r.h3_id, r.charger_type): i for i, r in enumerate(prob.cand.itertuples())}
+    chosen = []
+    for key in dict.fromkeys(required or []):
+        if key not in indices:
+            raise ValueError(f"Added site {key[0]} ({key[1]}) is filtered out, infeasible or has non-positive NPV. "
+                             "Change the assumptions or remove it from the plan.")
+        i = indices[key]
+        if not prob.admits(chosen, i, budget, n_sites):
+            raise ValueError("Added sites exceed the budget, site count, spacing or transformer constraints. "
+                             "Adjust the controls or remove a site from the plan.")
+        chosen.append(i)
+    return chosen
+
+
 def greedy_select(assessments: pd.DataFrame, budget_eur: float, n_sites: int,
-                  transformer_of: Mapping[str, str] | None = None, config: dict | None = None) -> pd.DataFrame:
+                  transformer_of: Mapping[str, str] | None = None, config: dict | None = None, *,
+                  required: list[tuple[str, str]] | None = None) -> pd.DataFrame:
     """Baseline: walk candidates by score (desc) and keep each one that still satisfies every constraint."""
     cfg = config if config is not None else load_config()
     cand = _candidates(assessments, cfg)
     prob = _Problem(cand, transformer_of, planning_param(cfg, "min_site_distance_m"))
     order = sorted(range(prob.n), key=lambda i: (-cand.score[i], cand.h3_id[i], cand.charger_type[i]))
-    chosen: list[int] = []
+    chosen = _required(prob, required, budget_eur, n_sites)
     for i in order:
-        if prob.admits(chosen, i, budget_eur, n_sites):
+        if i not in chosen and prob.admits(chosen, i, budget_eur, n_sites):
             chosen.append(i)
     return _result(cand, chosen, assessments.columns)
 
 
 def ilp_select(assessments: pd.DataFrame, budget_eur: float, n_sites: int,
-               transformer_of: Mapping[str, str] | None = None, config: dict | None = None) -> pd.DataFrame:
+               transformer_of: Mapping[str, str] | None = None, config: dict | None = None, *,
+               required: list[tuple[str, str]] | None = None) -> pd.DataFrame:
     """Maximise total NPV subject to the module constraints. Falls back to greedy if no solution is found."""
     cfg = config if config is not None else load_config()
     cand = _candidates(assessments, cfg)
+    prob = _Problem(cand, transformer_of, planning_param(cfg, "min_site_distance_m"))
+    pinned = _required(prob, required, budget_eur, n_sites)
     if cand.empty:
         return assessments.iloc[0:0].reset_index(drop=True)
-    prob = _Problem(cand, transformer_of, planning_param(cfg, "min_site_distance_m"))
     n = prob.n
     rows, ub = [], []
 
@@ -128,11 +147,13 @@ def ilp_select(assessments: pd.DataFrame, budget_eur: float, n_sites: int,
         v = np.zeros(n)
         v[[i, j]] = 1.0
         add(v, 1.0)
-    res = milp(c=-cand.npv_eur.to_numpy(), integrality=np.ones(n), bounds=Bounds(0, 1),
+    lower = np.zeros(n)
+    lower[pinned] = 1
+    res = milp(c=-cand.npv_eur.to_numpy(), integrality=np.ones(n), bounds=Bounds(lower, 1),
                constraints=LinearConstraint(np.array(rows), -np.inf, np.array(ub)),
                options={"time_limit": planning_param(cfg, "time_limit_s")})
     if res.x is None:
-        return greedy_select(assessments, budget_eur, n_sites, transformer_of, cfg)
+        return greedy_select(assessments, budget_eur, n_sites, transformer_of, cfg, required=required)
     chosen = [i for i in range(n) if res.x[i] > 0.5]
     return _result(cand, chosen, assessments.columns)
 

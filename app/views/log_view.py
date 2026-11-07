@@ -29,7 +29,8 @@ def _header(meta: dict, n_queue: int) -> None:
                     f'font-weight:700">Run {esc(run_id)}</span>{status}</div>'
                     f'<div style="margin:8px 0"><span class="gs-code">{esc(meta.get("command", ""))}</span></div>'
                     f'<div class="gs-sub mono" style="margin:0">'
-                    + (f"Started {started:%H:%M:%S} · finished {finished:%H:%M:%S} UTC · " if started is not None else "")
+                    + (f"Started {started:%H:%M:%S} · " if started is not None else "")
+                    + (f"finished {finished:%H:%M:%S} UTC · " if finished is not None else "")
                     + f'{meta.get("seconds_total", 0):.0f} s · seed {meta.get("seed", "")} · '
                       f'{"real data" if meta.get("mode") == "real" else "synthetic data"}</div>', unsafe_allow_html=True)
         c2.markdown('<div class="gs-kpi"><b>Stress test</b><div class="s">Inject bad or missing data and watch the '
@@ -41,12 +42,13 @@ def _stages(meta: dict) -> None:
     stages = meta.get("stages", [])
     if not stages:
         return
-    cols = st.columns(len(stages))
-    for i, (c, s) in enumerate(zip(cols, stages), start=1):
+    cards = []
+    for i, s in enumerate(stages, start=1):
         secs = f"{s['seconds']:.1f} s" if s.get("seconds") is not None else ""
-        c.markdown(f'<div class="gs-step {esc(s["status"])}"><div class="h"><span>{i}. {esc(s["name"])}</span>'
+        cards.append(f'<div class="gs-step {esc(s["status"])}"><div class="h"><span>{i}. {esc(s["name"])}</span>'
                    f'<span class="st">{esc(s["status"].upper())}</span></div><div class="b">{esc(s["summary"])}</div>'
-                   f'<div class="t">{secs}</div></div>', unsafe_allow_html=True)
+                   f'<div class="t">{secs}</div></div>')
+    md('<div class="gs-stage-grid">' + "".join(cards) + "</div>")
 
 
 def _alerts(alerts: list[dict]) -> None:
@@ -70,7 +72,7 @@ def _alerts(alerts: list[dict]) -> None:
 
 
 def _queue(ctx: Ctx, dec: pd.DataFrame, queue: pd.DataFrame) -> None:
-    done = {a["subject"]: a["action"] for a in data.load_actions(ctx.out)}
+    done = data.resolved_reviews(ctx.out)
     with st.container(key="card_queue"):
         open_n = sum(f"review:{d}" not in done for d in queue.decision_id) if len(queue) else 0
         md(f'<div style="display:flex;justify-content:space-between"><b>Needs a person</b>'
@@ -91,13 +93,19 @@ def _queue(ctx: Ctx, dec: pd.DataFrame, queue: pd.DataFrame) -> None:
             if subj in done:
                 md(pill(f"Resolved: {done[subj].replace('_', ' ')}", "ok"))
                 return
+            note = st.text_input("Reason for override", key=f"override_reason_{r.decision_id}",
+                                 placeholder="Required only when overriding")
             a, b = st.columns(2)
             if a.button("Accept decision", key=f"acc_{r.decision_id}", type="primary", width="stretch"):
                 data.record_action(subj, "accepted", ctx.out)
                 st.rerun()
             if b.button("Override", key=f"rej_{r.decision_id}", width="stretch"):
-                data.record_action(subj, "overridden", ctx.out)
-                st.rerun()
+                if not note.strip():
+                    st.error("Enter a reason before overriding this decision.")
+                else:
+                    data.record_action(subj, "overridden", ctx.out, details={"reason": note.strip()})
+                    st.rerun()
+            st.caption("Review actions record your decision. They do not send a schedule to chargers.")
         rows = list(q.itertuples())
         for r in rows[:N_QUEUE]:
             entry(r)
@@ -122,7 +130,7 @@ def _validation(meta: dict) -> None:
            "dropped.</div>")
 
 
-def _detail(dec: pd.DataFrame) -> None:
+def _detail(dec: pd.DataFrame, done: dict[str, str]) -> None:
     with st.container(key="card_decision"):
         did = st.selectbox("Explain a decision", list(dec.decision_id), key="explain_id",
                            format_func=lambda d: f"{d} · {dec.set_index('decision_id').action[d][:48]}")
@@ -135,7 +143,7 @@ def _detail(dec: pd.DataFrame) -> None:
         if text:
             md(f'<div style="background:#f3f4f1;border-radius:6px;padding:8px 10px;margin:8px 0">'
                f'<div class="gs-label">Binding constraint or rule</div><div style="font-size:.86rem">{esc(text)}</div></div>')
-        facts = [("Status", r.status.replace("_", " ")), ("Confidence", f"{r.confidence:.2f}"),
+        facts = [("Status", done.get(f"review:{r.decision_id}", r.status).replace("_", " ")), ("Confidence", f"{r.confidence:.2f}"),
                  ("Inputs", ", ".join(map(str, data.parse_json(r.input_refs))) if r.input_refs else ""),
                  ("Forecast", ", ".join(map(str, data.parse_json(r.forecast_refs))) if r.forecast_refs else "")]
         if isinstance(e, dict):
@@ -171,7 +179,7 @@ def _model_card(ctx: Ctx) -> None:
            table(["Model", "MAE", "Pinball P50", "P10-P90 cover"], rows, num_cols={1, 2, 3}))
 
 
-def _summary(meta: dict, dec: pd.DataFrame, ctx: Ctx) -> None:
+def _summary(meta: dict, dec: pd.DataFrame, ctx: Ctx, n_review: int) -> None:
     kp = data.read_table("ops_kpis.csv", ctx.out, ts_cols=())
     parts = []
     ops = data.read_json("ops_meta.json", ctx.out, None)
@@ -182,11 +190,10 @@ def _summary(meta: dict, dec: pd.DataFrame, ctx: Ctx) -> None:
                      f"{lp.requests_fully_met_share:.0%} of requests and costs €{lp.energy_cost_eur:.2f} versus "
                      f"€{unc.energy_cost_eur:.2f} uncontrolled; transformer overload is "
                      f"{lp.transformer_overload_hours:.1f} h (uncontrolled {unc.transformer_overload_hours:.1f} h).")
-    sites = dec[dec.type == "site"]
+    sites = dec[(dec.type == "site") & dec.action.str.startswith("select ")]
     if len(sites):
         parts.append(f"The investment plan selects {len(sites)} sites.")
-    n_rev = int((dec.status == "human_review").sum())
-    parts.append(f"{n_rev} of {len(dec)} decisions wait for a person." if n_rev else "No decision needs a person.")
+    parts.append(f"{n_review} of {len(dec)} decisions wait for a person." if n_review else "No decision needs a person.")
     with st.container(key="card_summary"):
         md('<div style="display:flex;justify-content:space-between"><b>Run summary</b>'
            '<span class="gs-label" style="margin:0">template · no LLM</span></div>'
@@ -196,8 +203,7 @@ def _summary(meta: dict, dec: pd.DataFrame, ctx: Ctx) -> None:
 
 def render(ctx: Ctx) -> None:
     try:
-        dec = data.load_decision_log(ctx.out)
-        queue = data.load_review_queue(ctx.out)
+        dec, queue = data.load_review_state(ctx.out)
     except FileNotFoundError as exc:
         st.info(str(exc))
         return
@@ -205,12 +211,15 @@ def render(ctx: Ctx) -> None:
         st.error(f"Could not load {ctx.out}: {exc}")
         return
     meta = ctx.run_meta
+    done = data.resolved_reviews(ctx.out)
+    n_review = sum(f"review:{d}" not in done for d in queue.decision_id)
     if meta:
-        _header(meta, len(queue))
+        _header(meta, n_review)
         st.write("")
         _stages(meta)
         st.write("")
-    a, b, c = st.columns([1.1, 1.1, 1], gap="medium")
+    with st.container(key="log_top"):
+        a, b, c = st.columns([1.1, 1.1, 1], gap="medium")
     with a:
         _alerts(data.read_json("alerts.json", ctx.out, []) or [])
     with b:
@@ -218,7 +227,8 @@ def render(ctx: Ctx) -> None:
     with c:
         _validation(meta)
     st.write("")
-    left, right = st.columns([2.3, 1.1], gap="medium")
+    with st.container(key="log_bottom"):
+        left, right = st.columns([2.3, 1.1], gap="medium")
     with left:
         with st.container(key="card_declog"):
             md('<div style="display:flex;justify-content:space-between"><b>Decision log</b><span class="gs-sub" '
@@ -228,11 +238,12 @@ def render(ctx: Ctx) -> None:
             else:
                 rows = [[f"<span class='mono'>{r.ts:%H:%M}</span>", pill(r.type, "muted"), esc(r.action),
                          esc(r.binding_constraint), _conf(r.confidence),
+                         pill(done[f"review:{r.decision_id}"], "ok") if f"review:{r.decision_id}" in done else
                          pill("review", "warn") if r.status == "human_review" else pill("auto", "ok")]
                         for r in dec.itertuples()]
                 md(table(["Time", "Step", "Decision", "Caused by", "Confidence", "Status"], rows))
-        _summary(meta, dec, ctx)
+        _summary(meta, dec, ctx, n_review)
     with right:
         if not dec.empty:
-            _detail(dec)
+            _detail(dec, done)
         _model_card(ctx)

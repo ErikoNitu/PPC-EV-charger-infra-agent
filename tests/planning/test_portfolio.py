@@ -90,3 +90,20 @@ def test_empty_when_nothing_feasible():
     assert ilp_select(df, 1e9, 3).empty and greedy_select(df, 1e9, 3).empty
     with pytest.raises(Exception):
         ilp_select(df.drop(columns="score"), 1e9, 3)
+
+
+@pytest.mark.parametrize("select", [ilp_select, greedy_select])
+def test_zero_spacing_still_allows_only_one_type_per_cell(select):
+    df = _df([_row(ORIGIN, "AC22", 90, 20_000), _row(ORIGIN, "DC50", 80, 30_000)])
+    cfg = {**load_config(), "planning": {"min_site_distance_m": 0.0}}
+    assert len(select(df, 1e9, 3, config=cfg)) == 1
+
+
+@pytest.mark.parametrize("select", [ilp_select, greedy_select])
+def test_manual_selection_is_included_and_cannot_bypass_constraints(select):
+    df = _df([_row(ORIGIN, "AC22", 90, 20_000), _row(FAR1, "AC22", 10, 1_000)])
+    required = [(FAR1, "AC22")]
+    sel = select(df, 1e9, 1, required=required)
+    assert list(sel.h3_id) == [FAR1]
+    with pytest.raises(ValueError, match="budget|constraints"):
+        select(df, 1.0, 1, required=required)
