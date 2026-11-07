@@ -12,3 +12,5 @@ outputs/
 .ruff_cache/
 *.egg-info/
 .claude/worktrees/*
+# Local Claude Code MCP config: copy from .mcp.json.example (paths are machine-specific)
+.mcp.json

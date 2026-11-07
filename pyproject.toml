@@ -8,6 +8,7 @@ dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapow
 [project.optional-dependencies]
 app = ["streamlit", "pydeck"]
 geo = ["rasterio"]   # GHSL population fetcher only
+graph = ["code-review-graph>=2.3.9,<3"]   # MCP graph server for agents (.mcp.json); PyPI package, console script code-review-graph
 dev = ["pytest", "ruff", "streamlit", "pydeck"]
 
 [tool.setuptools.packages.find]
