@@ -9,7 +9,7 @@ import streamlit as st
 
 from app import data
 from app.theme import COMPONENT_COLORS, COMPONENT_NAMES, DEMAND_RAMP, esc, eur, hbars, label, md, pill, table
-from app.views import Ctx, cell_name, headroom_after, ranked_sites, site_status
+from app.views import Ctx, cell_name, cell_sub, headroom_after, ranked_sites, site_status
 from gridsight.planning.heuristic_demand import COMPETITION_PER_CHARGER, WEIGHTS
 
 N_SHOWN = 8
@@ -103,13 +103,18 @@ def _nearest_km(ctx: Ctx, h3_id: str) -> float | None:
     return float(data.haversine_km(lat, lon, ctx.stations.lat.to_numpy(), ctx.stations.lon.to_numpy()).min())
 
 
+def _name_html(ctx: Ctx, h3_id: str) -> str:
+    sub = cell_sub(h3_id, ctx.names)
+    return f"<b>{esc(cell_name(h3_id, ctx.names))}</b>" + (f"<br><span class='gs-sub'>{esc(sub)}</span>" if sub else "")
+
+
 def _ranked_table(ctx: Ctx, ranked: pd.DataFrame, selected: str | None) -> None:
     rows, hl = [], set()
     for i, r in enumerate(ranked.head(N_SHOWN).itertuples()):
         status, kind = site_status(r)
         tl, pct = headroom_after(r, ctx)
         trafo = f"{tl} · {pct:+.0f}% headroom" if tl else "n/a"
-        rows.append([str(r.rank), f"<b>{esc(cell_name(r.h3_id))}</b>", f"{r.score / 100:.2f}", esc(r.charger_type),
+        rows.append([str(r.rank), _name_html(ctx, r.h3_id), f"{r.score / 100:.2f}", esc(r.charger_type),
                      esc(trafo), pill(status, kind)])
         if r.h3_id == selected:
             hl.add(i)
@@ -124,12 +129,13 @@ def _detail(ctx: Ctx, ranked: pd.DataFrame) -> str | None:
     rank_of = dict(zip(ranked.h3_id, ranked["rank"]))
     with st.container(key="card_detail"):
         cid = st.selectbox("Candidate", opts, key="cell", label_visibility="collapsed",
-                           format_func=lambda c: f"#{rank_of[c]} · {cell_name(c)}")
+                           format_func=lambda c: f"#{rank_of[c]} · {cell_name(c, ctx.names)}"
+                           + (f" ({cell_sub(c, ctx.names)})" if cell_sub(c, ctx.names) else ""))
         r = ranked[ranked.h3_id == cid].iloc[0]
         status, kind = site_status(r)
         lat, lon = h3.cell_to_latlng(cid)
         md(f'<div style="display:flex;justify-content:space-between"><p class="gs-label">Candidate #{r["rank"]}</p>'
-           f'{pill(status, kind)}</div><div style="font-size:1.25rem;font-weight:700">{esc(cell_name(cid))}</div>'
+           f'{pill(status, kind)}</div><div style="font-size:1.25rem;font-weight:700">{esc(cell_name(cid, ctx.names))}</div>'
            f'<div class="gs-sub mono">H3 r{h3.get_resolution(cid)} · {esc(cid)} · {lat:.4f}, {lon:.4f}</div>'
            f'<div style="margin:12px 0 4px"><span class="gs-big">{r.score / 100:.2f}</span> '
            f'<span style="color:#6b7280">composite score</span></div>')
@@ -156,10 +162,10 @@ def _detail(ctx: Ctx, ranked: pd.DataFrame) -> str | None:
         c1, c2 = st.columns(2)
         if c1.button("Add to plan", key="add_plan", type="primary", width="stretch"):
             data.record_action(f"site:{cid}:{r.charger_type}", "add_to_plan", ctx.out)
-            st.toast(f"{cell_name(cid)} added to the plan (human_actions.json)")
+            st.toast(f"{cell_name(cid, ctx.names)} added to the plan (human_actions.json)")
         if c2.button("Send to human review", key="send_review", width="stretch"):
             data.record_action(f"site:{cid}:{r.charger_type}", "send_to_review", ctx.out)
-            st.toast(f"{cell_name(cid)} sent to human review (human_actions.json)")
+            st.toast(f"{cell_name(cid, ctx.names)} sent to human review (human_actions.json)")
     if ctx.cells is not None and cid in set(ctx.cells.h3_id):
         cell = ctx.cells[ctx.cells.h3_id == cid].iloc[0]
         vals = {"poi_retail": cell.poi_retail, "poi_office": cell.poi_office, "poi_restaurant": cell.poi_restaurant,
