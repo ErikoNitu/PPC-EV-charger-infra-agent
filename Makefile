@@ -1,5 +1,5 @@
 PY ?= .venv/bin/python
-.PHONY: setup data train eval error-analysis run app test check stress
+.PHONY: setup data train eval error-analysis run app test check stress world-train world-eval world-demo
 setup:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev,geo]"
 FETCH ?= 0
@@ -12,6 +12,14 @@ SOURCE ?= $(if $(wildcard $(REAL)/site_hourly.parquet),$(REAL),synthetic)
 DATA_DIR ?= $(if $(wildcard $(REAL)/site_hourly.parquet),data/processed,)
 train:       ## tune on val, write outputs/model_a incl. the saved model (SOURCE defaults to real Palo Alto data when fetched)
 	$(PY) -m gridsight.models.train --source $(SOURCE)
+WORLD_OUT ?= outputs/world_model
+WORLD_DAYS ?= 64
+world-train:  ## generate synthetic grid data and train the small CPU world model (independent of Model A)
+	$(PY) -m gridsight.extra.world_model train --out "$(WORLD_OUT)" --days $(WORLD_DAYS)
+world-eval:   ## compare the saved world model with a baseline on unseen simulated days
+	$(PY) -m gridsight.models.evaluation --world-model "$(WORLD_OUT)"
+world-demo:   ## compare two action rollouts and verify their grid response against pandapower
+	$(PY) -m gridsight.extra.world_model demo --out "$(WORLD_OUT)"
 eval:        ## test-set evaluation, then the pipeline run, then rebuild reports/ (needs `make train` first)
 	$(PY) -m gridsight.models.evaluation --source $(SOURCE)
 	$(PY) -m gridsight.run --city bucharest --date 2025-06-12 $(if $(DATA_DIR),--data-dir $(DATA_DIR),)

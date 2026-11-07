@@ -118,6 +118,14 @@ their cards rather than widening the page.
   transparent fallback: a weighted POI/road/population score, anchored on real Palo Alto site energy and reduced
   by nearby competition (`planning/heuristic_demand.py`). Its confidence is discounted in every decision.
 
+## Optional hub world model
+
+`make world-train` generates synthetic grid scenarios and trains a small hybrid model on CPU using existing
+dependencies. `make world-eval` evaluates unseen days against a simple baseline; `make world-demo` compares
+two charging-action rollouts with the physics simulator. Artifacts stay in `outputs/world_model/`.
+This is a standalone proof of concept: learned transformer loading/voltage plus exact energy accounting.
+See [the world-model guide](docs/world_model.md) for commands, the Python API and limitations.
+
 ## Robustness
 
 Input validation and cleaning with logged reasons, fallback to a baseline forecast when the model fails or history
