@@ -93,7 +93,12 @@ def test_ensure_raster_rejects_a_bad_download(tmp_path):
 
 def test_ensure_raster_refuses_an_unset_checksum(tmp_path):
     with pytest.raises(RuntimeError, match="not set"):
-        pop.ensure_raster(tmp_path / "r.tif", download=lambda u, d: None)
+        pop.ensure_raster(tmp_path / "r.tif", sha256="TBD", download=lambda u, d: None)
+
+
+def test_pinned_checksum_is_a_sha256():
+    assert len(pop.EXPECTED_SHA256) == 64 and set(pop.EXPECTED_SHA256) <= set("0123456789abcdef")
+    assert pop.EXPECTED_SHA256 == "e4420c488de9483bc93498f5718367d71a9f85f72c8f94f33f495252cecd2561"
 
 
 def test_read_window_on_a_tiny_geotiff(tmp_path):

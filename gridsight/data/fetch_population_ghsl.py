@@ -31,7 +31,7 @@ SOURCE_URL = ("https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2020/
               "GHS_POP_E2020_GLOBE_R2023A_4326_3ss_V1_0.tif")
 RASTER_NAME = "GHS_POP_E2020_GLOBE_R2023A_4326_3ss_V1_0.tif"
 EXPECTED_SIZE = 12_047_498_632
-EXPECTED_SHA256 = "TBD"  # set from the verified full download before the manifest entry is final
+EXPECTED_SHA256 = "e4420c488de9483bc93498f5718367d71a9f85f72c8f94f33f495252cecd2561"
 USER_AGENT = "gridsight-hackathon/0.1 (data-fetch workflow)"
 OUT_NAME = "ghsl_population.parquet"
 
