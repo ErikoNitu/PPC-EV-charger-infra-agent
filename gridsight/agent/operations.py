@@ -71,9 +71,13 @@ def _hours(mask: pd.Series, ts: pd.Series) -> str:
 
 def operate_hub(ops, grid_zones: pd.DataFrame, prices: pd.DataFrame, pv: pd.DataFrame | None,
                 forecast: pd.DataFrame, ts: pd.DatetimeIndex) -> OpsResult:
+    sess, hub, tid = ops.sessions, ops.hub_site, ops.transformer_id
+    catalog_kva = float(grid_zones.loc[grid_zones.transformer_id == tid, "rated_kva"].iloc[0])
+    if getattr(ops, "transformer_kva", None):   # SYNTHETIC demo-sized hub transformer (GRI-55); other zones untouched
+        grid_zones = grid_zones.assign(rated_kva=grid_zones.rated_kva.where(grid_zones.transformer_id != tid,
+                                                                             float(ops.transformer_kva)))
     grid = PandapowerGrid()
     grid.build(grid_zones)
-    sess, hub, tid = ops.sessions, ops.hub_site, ops.transformer_id
     steps = pd.date_range(ts[0], ts[-1] + pd.Timedelta(minutes=45), freq="15min")
     if len(sess):
         end = max(steps[-1], sess.disconnect_ts.max().floor("15min"))
@@ -122,6 +126,7 @@ def operate_hub(ops, grid_zones: pd.DataFrame, prices: pd.DataFrame, pv: pd.Data
     meta = {"hub_id": hub, "hub_cell": ops.hub_cell, "transformer_id": tid, "rated_kva": rated,
             "charger_kw": ops.charger_kw, "n_chargers": int(sess.station_id.nunique()), "n_sessions": len(sess),
             "pv_kwp": PV_KWP, "battery": "off", "headroom_margin": HEADROOM_MARGIN,
-            "analogue_date": str(ops.analogue_date.date()), "source_site": ops.hub_site}
+            "analogue_date": str(ops.analogue_date.date()), "source_site": ops.hub_site,
+            "rating_synthetic_demo": bool(getattr(ops, "transformer_kva", None)), "catalog_kva": catalog_kva}
     return OpsResult(schedule=lp, kpis=table, grid_check=chk_lp, grid_check_uncontrolled=chk_unc, alerts=alerts,
                      timeseries=timeseries, sessions=sessions, meta=meta)

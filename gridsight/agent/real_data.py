@@ -35,6 +35,8 @@ CITY_CENTRE = {"bucharest": (44.4268, 26.1025)}
 N_CANDIDATES = 30                 # top cells by heuristic demand that get a full grid-checked assessment
 TRANSFORMER_RES = 7               # one synthetic transformer per H3 res-7 parent (about 5 km2)
 RATINGS_KVA = (250.0, 400.0, 630.0)
+HUB_DEMO_KVA = 80.0               # SYNTHETIC demo-sized hub transformer (GRI-55): a real Palo Alto day never loads the
+                                  # 250-630 kVA catalog ratings past ~65%, so the hub's own rating is shrunk to make the grid bind
 INACTIVE_DAYS = 30                # a site with no rows this long before the run date is treated as closed
 DEFAULT_PRICE_EUR_MWH = 110.0    # used only when no price file covers the run date (flagged)
 
@@ -48,6 +50,7 @@ class OpsCase:
     offset: pd.Timedelta
     sessions: pd.DataFrame        # sessions connecting during the run day, shifted to Bucharest time
     charger_kw: float = HUB_CHARGER_KW
+    transformer_kva: float | None = None   # SYNTHETIC override of the hub transformer rating (ops only); None = zone rule
 
 
 def analogue_day(target: pd.Timestamp, latest: pd.Timestamp) -> pd.Timestamp:
@@ -156,7 +159,9 @@ def load_real_inputs(processed: str | Path, date: str, city: str = "bucharest",
         notes.append("neighbourhood names: osm_places.parquet not found or empty; cells keep their H3 label")
     ops = OpsCase(hub_site=HUB_SITE, hub_cell=hub_cell,
                   transformer_id=zones.set_index("h3_id").transformer_id[hub_cell],
-                  analogue_date=analogue, offset=offset, sessions=day)
+                  analogue_date=analogue, offset=offset, sessions=day, transformer_kva=HUB_DEMO_KVA)
+    notes.append(f"synthetic demo transformer: hub transformer {ops.transformer_id} is set to {HUB_DEMO_KVA:.0f} kVA "
+                 f"for the operations stage only (zone rule: {zones.set_index('h3_id').rated_kva[hub_cell]:.0f} kVA)")
     return dict(site_hourly=sh, weather=wx, sessions=day, stations=stations, cells=cand, cells_all=cells_all, cell_names=names,
                 grid_zones=zones, prices=_prices(_read(d / "prices_opcom.parquet"), ts, notes),
                 pv_profile=_pv(_read(d / "pv_profile_bucharest.parquet"), ts), ops=ops, notes=notes)
