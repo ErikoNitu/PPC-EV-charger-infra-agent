@@ -2,8 +2,9 @@ PY ?= .venv/bin/python
 .PHONY: setup data train eval run app test check
 setup:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-data:        ## placeholder until fetchers land (issues D1-D9)
-	@echo "data: not implemented yet (synthetic fallback in use)"
+FETCH ?= 0
+data:        ## make data: pull latest data-vN release; make data FETCH=1: re-fetch from sources
+	@if [ "$(FETCH)" = "1" ]; then PY=$(PY) bash scripts/fetch_all.sh; else bash scripts/pull_data.sh; fi
 train:
 	@echo "train: not implemented yet"
 eval:
