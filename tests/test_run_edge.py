@@ -11,7 +11,7 @@ from gridsight.run import main, run
 
 # Output files written by gridsight.run.run (A2 added review_queue.json; A3 added the investment report and
 # site_assessment.parquet for the dashboard).
-FILES = ["alerts.json", "decision_log.json", "investment_report.md", "report.md", "review_queue.json",
+FILES = ["alerts.json", "decision_log.json", "forecast.csv", "investment_report.md", "report.md", "review_queue.json",
          "schedule.csv", "site_assessment.parquet"]
 
 

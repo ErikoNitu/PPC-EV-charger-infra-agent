@@ -24,7 +24,7 @@ from gridsight.run import run
 from gridsight.synthetic.generate import generate
 
 TS = pd.date_range("2025-06-12", periods=24, freq="h", tz="UTC")
-PLANNING_FILES = ["alerts.json", "decision_log.json", "investment_report.md", "report.md",
+PLANNING_FILES = ["alerts.json", "decision_log.json", "forecast.csv", "investment_report.md", "report.md",
                   "review_queue.json", "schedule.csv", "site_assessment.parquet"]
 
 
