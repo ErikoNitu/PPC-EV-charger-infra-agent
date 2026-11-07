@@ -3,7 +3,7 @@ name = "gridsight"
 version = "0.1.0"
 requires-python = ">=3.11"
 
-dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4", "scipy"]
+dependencies = ["pandas", "numpy", "pydantic>=2", "pyyaml", "pyarrow", "pandapower", "h3>=4", "scipy", "lightgbm"]
 
 [project.optional-dependencies]
 app = ["streamlit", "pydeck"]
