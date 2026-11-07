@@ -22,6 +22,7 @@ class Ctx:
     headroom: pd.DataFrame | None = None        # base-load peak per transformer
     run_meta: dict = field(default_factory=dict)
     tid: dict = field(default_factory=dict)     # transformer id -> T-01 style label
+    names: dict = field(default_factory=dict)   # h3_id -> OSM neighbourhood / sector name (real runs only)
 
     @property
     def real(self) -> bool:
@@ -57,13 +58,27 @@ def load_ctx() -> Ctx:
     zones = data.read_table("grid_zones.csv", out, ts_cols=())
     head = data.read_table("transformer_headroom.csv", out, ts_cols=("peak_ts",))
     ids = list(zones.transformer_id) if zones is not None else []
+    nm = data.read_table("cell_names.csv", out, ts_cols=())
+    names = dict(zip(nm.h3_id, nm.name)) if nm is not None and {"h3_id", "name"} <= set(nm.columns) else {}
     return Ctx(out=out, sa=sa, sa_error=err, dropped_ids=dropped, cells=data.read_table("cells.parquet", out, ts_cols=()),
                stations=data.read_table("stations.parquet", out, ts_cols=()), zones=zones, headroom=head,
-               run_meta=data.read_json("run_meta.json", out, {}) or {}, tid=data.tid_labels(ids))
+               run_meta=data.read_json("run_meta.json", out, {}) or {}, tid=data.tid_labels(ids), names=names)
 
 
-def cell_name(h3_id: str) -> str:
+def cell_label(h3_id: str) -> str:
+    """The H3-based label, used as the secondary label and as the fallback when no name exists."""
     return f"Cell {h3_id[4:10]}"
+
+
+def cell_name(h3_id: str, names: dict | None = None) -> str:
+    """OSM neighbourhood / sector name when known (GRI-66), else the H3 label."""
+    n = (names or {}).get(h3_id)
+    return n if isinstance(n, str) and n else cell_label(h3_id)
+
+
+def cell_sub(h3_id: str, names: dict | None = None) -> str:
+    """Secondary label (the H3 label) shown under a name; empty when the name is the H3 label itself."""
+    return cell_label(h3_id) if cell_name(h3_id, names) != cell_label(h3_id) else ""
 
 
 def ranked_sites(sa: pd.DataFrame, ctype: str | None = None, feasible_only: bool = False) -> pd.DataFrame:

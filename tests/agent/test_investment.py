@@ -192,6 +192,23 @@ def test_investment_report_lists_payback_never_and_review_status(tmp_path):
     assert f"Selected sites below confidence 0.5 (human review): {len(sel)}" in text
 
 
+def test_investment_report_shows_name_with_h3_and_falls_back(tmp_path):
+    cells, zones = _cells_and_zones(n_cells=3)
+    plan = plan_investment(cells, zones, TS)
+    sel = plan.selection
+    named, unnamed = sel.h3_id.iloc[0], "ffffffffffffff"
+    p = tmp_path / "investment_report.md"
+    write_investment_report("bucharest", "2025-06-12", plan.assessments, sel, p, budget_eur=1e6, n_sites=3,
+                            low_confidence=0.5, names={named: "Titan, Sector 3", unnamed: "Nowhere"})
+    text = p.read_text()
+    assert f"Titan, Sector 3 ({named})" in text
+    others = [h for h in sel.h3_id if h != named]
+    assert all(f"| {h} |" in text for h in others)          # no name: bare H3 id
+    write_investment_report("bucharest", "2025-06-12", plan.assessments, sel, p, budget_eur=1e6, n_sites=3,
+                            low_confidence=0.5)
+    assert f"| {named} |" in p.read_text()
+
+
 # --- pipeline run -------------------------------------------------------------------------------
 
 def test_run_writes_all_final_outputs_and_dashboard_parquet(tmp_path):

@@ -83,6 +83,19 @@ sources:
     sha256: bfe5dd1fc1f4f9a4ed39420926dae3b4a93453380e86ed33fde17f1a572ec49d
     status: verified-full-source
 
+  - name: osm_places
+    description: >-
+      Neighbourhood / sector name per H3 cell (GRI-66): nearest named place=suburb|neighbourhood|quarter within 2.5 km
+      plus the containing Sector boundary. Side table (h3_id, neighbourhood, sector, name), not a contract table.
+    url: https://overpass-api.de/api/interpreter
+    licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    fetcher: gridsight/data/fetch_osm_places.py
+    output: osm_places.parquet
+    retrieval_date: "2026-11-07"   # local run, Bucharest bbox from configs/default.yaml, H3 res 8; raw answers cached in data/raw/osm
+    row_count: 642   # 538 named (84%); all 127 cells within 6 rings of the centre are named
+    sha256: cab68ab680e0eacdaeeb5c0d824dade64ad50aab66c3f11169c078a9d37fe9b4
+    status: verified-full-source
+
   - id: acn_data_sessions
     ticket: GRI-10
     contract: sessions
