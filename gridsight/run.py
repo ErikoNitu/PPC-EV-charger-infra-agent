@@ -1,6 +1,8 @@
 """Pipeline entry point: python -m gridsight.run --city bucharest --date 2025-06-12
 
 Phase 0: stubbed stages on synthetic data. Real stages replace the stubs per the Linear tickets.
+A2 wraps them in a validation layer: corrupted inputs are flagged, a failing model falls back to the
+baseline (is_fallback=True), and low-confidence decisions go to the human-review queue.
 """
 from __future__ import annotations
 
@@ -12,43 +14,85 @@ import pandas as pd
 
 from gridsight.agent.decision_log import DecisionLog
 from gridsight.agent.outputs import write_alerts, write_report, write_schedule
+from gridsight.agent.validation import (
+    DEFAULT_CONFIG,
+    SITE_HOURLY_COLS,
+    ReviewQueue,
+    baseline_forecast,
+    entity_confidence,
+    history_stats,
+    load_confidence,
+    repair_forecast,
+    sanitize_site_hourly,
+)
 from gridsight.contracts.schemas import validate
 from gridsight.synthetic.generate import generate
 
 
-def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42) -> dict:
+def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
+        data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG) -> dict:
+    """`data` and `model(sh, sites, ts) -> forecast` can be injected (tests, real models)."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    data = generate(seed=seed)                                    # perceive (stub: synthetic)
-    sh = data["site_hourly"]
+    cfg = load_confidence(config_path)
+    data = data if data is not None else generate(seed=seed)      # perceive (stub: synthetic)
     hour = pd.Timestamp(date, tz="UTC")
-    # estimate (stub): hour-of-week mean as p50, fixed band
-    sh = sh.assign(how=sh.ts.dt.day_of_week * 24 + sh.ts.dt.hour)
-    mean = sh.groupby(["site_id", "how"]).energy_kwh.mean().rename("p50").reset_index()
     ts = pd.date_range(hour, periods=24, freq="h")
-    fc = pd.DataFrame({"site_id": s, "ts": t} for s in sh.site_id.unique() for t in ts)
-    fc["how"] = fc.ts.dt.day_of_week * 24 + fc.ts.dt.hour
-    fc = fc.merge(mean, on=["site_id", "how"])
-    fc = pd.DataFrame(dict(entity_id=fc.site_id, ts=fc.ts, p10=fc.p50 * 0.6, p50=fc.p50, p90=fc.p50 * 1.5,
-                           model_version="stub-0", is_fallback=True))
+    issues: list[dict] = []
+    try:
+        sh, qissues = sanitize_site_hourly(data.get("site_hourly"))
+        issues += qissues
+    except Exception as exc:  # noqa: BLE001 - corrupted input must never crash the run
+        sh = pd.DataFrame({c: [] for c in SITE_HOURLY_COLS})
+        sh["ts"] = pd.to_datetime(sh.ts, utc=True)
+        issues.append(dict(kind="input_unusable", reason=f"{type(exc).__name__}: {exc}"))
+    sites = sorted(sh.site_id.unique())
+    stats = history_stats(sh)
+    baseline = baseline_forecast(sh, sites, ts)
+    degraded = any(i["kind"] == "input_unusable" for i in issues)
+    # estimate: model if it works and is valid, else the hour-of-week baseline
+    try:
+        fc = baseline.assign(model_version="stub-0") if model is None else model(sh, sites, ts)
+        fc, fissues = repair_forecast(fc, baseline)
+        issues += fissues
+    except Exception as exc:  # noqa: BLE001 - a failing model must never crash the pipeline
+        issues.append(dict(kind="model_failure", reason=f"{type(exc).__name__}: {exc}"))
+        fc = baseline
+        degraded = True
     validate("forecast", fc)
-    sched = pd.DataFrame(dict(hub_id="hub0", charger_id="c0", ts=ts, power_kw=fc.groupby("ts").p50.sum().values / 4,
-                              binding_constraint="stub"))   # decide (stub)
+    sched = pd.DataFrame(dict(
+        hub_id="hub0", charger_id="c0", ts=ts,
+        power_kw=fc.groupby("ts").p50.sum().reindex(ts, fill_value=0.0).values / 4,
+        binding_constraint="stub"))                               # decide (stub)
     validate("schedule", sched)
-    log = DecisionLog()                                           # explain + log
-    alerts = []
+
+    alerts = [dict(ts=hour.isoformat(), type="alert", message=f"{i['kind']}: {i['reason']}",
+                   **{k: v for k, v in i.items() if k not in ("kind", "reason")}) for i in issues]
     if bool(fc.is_fallback.any()):
         alerts.append(dict(ts=hour.isoformat(), type="alert", message="forecast uses fallback baseline"))
-        log.record(hour, "alert", "flag fallback forecast", input_refs=["synthetic"],
-                   forecast_refs=["stub-0"], confidence=1.0, status="auto",
-                   explanation={"reason": "is_fallback=True on forecast rows"})
-    log.record(hour, "schedule", "stub schedule", input_refs=["synthetic"], forecast_refs=["stub-0"],
-               explanation={"reason": "stub pipeline"})
+
+    log, queue = DecisionLog(), ReviewQueue()                     # explain + log
+    for r in entity_confidence(fc, stats, cfg).itertuples():
+        did = log.record(hour, "schedule", f"stub schedule using forecast for {r.entity_id}",
+                         input_refs=[f"site_hourly:{r.entity_id}"],
+                         forecast_refs=sorted(fc[fc.entity_id == r.entity_id].model_version.unique()),
+                         confidence=r.confidence, status=r.status,
+                         explanation={"reason": "stub pipeline", "review_reasons": r.reasons})
+        if r.status == "human_review":
+            queue.add(did, r.entity_id, r.reasons, r.confidence)
+    if degraded or not len(log):
+        reasons = [i["reason"] for i in issues] or ["no forecast produced"]
+        did = log.record(hour, "alert", "degraded run: fallback used", input_refs=["site_hourly"],
+                         forecast_refs=sorted(fc.model_version.unique()), confidence=0.0,
+                         status="human_review", explanation={"issues": issues})
+        queue.add(did, "*", reasons, 0.0)
     dec = log.write(out / "decision_log.json")
     write_schedule(sched, out / "schedule.csv")
     write_alerts(alerts, out / "alerts.json")
+    queue.write(out / "review_queue.json")
     write_report(city, date, dec, alerts, out / "report.md")
-    return {"files": sorted(p.name for p in out.iterdir())}
+    return {"files": sorted(p.name for p in out.iterdir()), "review_entries": len(queue),
+            "n_alerts": len(alerts)}
 
 
 def main() -> None:

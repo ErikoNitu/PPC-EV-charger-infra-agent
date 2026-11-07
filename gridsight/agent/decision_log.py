@@ -24,6 +24,9 @@ class DecisionLog:
             explanation=json.dumps(explanation or {"reason": action})))
         return decision_id
 
+    def __len__(self) -> int:
+        return len(self._rows)
+
     def to_frame(self) -> pd.DataFrame:
         df = pd.DataFrame(self._rows)
         validate("decision_record", df)
