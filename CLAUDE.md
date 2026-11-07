@@ -43,3 +43,7 @@ gives you structural context (callers, dependents, test coverage) that file sear
 3. Use `get_affected_flows_tool` to understand impact.
 4. Use `query_graph_tool` pattern="tests_for" to check coverage.
 <!-- /code-review-graph MCP tools -->
+
+**Setup:** `.mcp.json` is local and gitignored (it holds machine-specific paths). Run `.venv/bin/pip install -e ".[graph]"`,
+copy `.mcp.json.example` to `.mcp.json`, and start Claude Code from the activated venv. See README "Developer tools".
+If the graph tools are missing, the server is not set up; fall back to reading the source.
