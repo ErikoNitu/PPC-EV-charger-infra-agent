@@ -79,7 +79,7 @@ For the next developer, human or agent. Scope: [GridSight_revised.md](GridSight_
 5. Slides from `reports/`, a demo script on a fixed date, and a pre-generated fallback output (`outputs/` from a
    good run).
 6. Optional: GRI-41 (grid surrogate, PPO, shooting-MPC), an LLM run summary (the dashboard uses a template now),
-   neighbourhood names for cells (currently `Cell xxxxxx` from the H3 id).
+   (neighbourhood names for cells: done in GRI-66, `osm_places.parquet` / `cell_names.csv`; H3 label is the fallback).
 
 ## How to run and check
 

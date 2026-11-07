@@ -47,8 +47,12 @@ def _md_table(headers: list[str], rows: list[list[str]]) -> list[str]:
 def write_investment_report(city: str, date: str, assessments: pd.DataFrame | None,
                             selection: pd.DataFrame, path: str | Path, *, budget_eur: float, n_sites: int,
                             low_confidence: float, unavailable: str | None = None,
-                            data_note: str | None = None) -> None:
-    """Markdown investment report built from `site_assessment` rows and the portfolio selection."""
+                            data_note: str | None = None, names: dict[str, str] | None = None) -> None:
+    """Markdown investment report built from `site_assessment` rows and the portfolio selection.
+
+    `names` (h3_id -> OSM neighbourhood / sector, GRI-66) shows as "Name (h3_id)"; cells without a name keep the bare H3 id.
+    """
+    cell = lambda h: f"{names[h]} ({h})" if names and names.get(h) else h  # noqa: E731
     lines = [f"# GridSight investment report: {city} {date}", "",
              data_note or ("SYNTHETIC data. Demand per cell is a heuristic (flat profile from `label_kwh`), "
                            "not a model forecast, so confidence is discounted."), ""]
@@ -67,7 +71,7 @@ def write_investment_report(city: str, date: str, assessments: pd.DataFrame | No
     lines.append(f"- Selected sites below confidence {low_confidence:g} (human review): {below}")
     lines.append("")
     if len(selection):
-        rows = [[r.h3_id, r.charger_type, f"{r.score:.1f}", f"{r.npv_eur:,.0f}", _payback(r.payback_years),
+        rows = [[cell(r.h3_id), r.charger_type, f"{r.score:.1f}", f"{r.npv_eur:,.0f}", _payback(r.payback_years),
                  f"{r.confidence:.2f}", "review" if r.confidence < low_confidence else "auto"]
                 for r in selection.itertuples()]
         lines += _md_table(["Cell", "Charger", "Score", "NPV (EUR)", "Payback (y)", "Confidence", "Status"], rows)
@@ -75,7 +79,7 @@ def write_investment_report(city: str, date: str, assessments: pd.DataFrame | No
     lines += ["## Candidates", "",
               f"- Cells assessed: {n_cells}; site assessments: {len(assessments)}; feasible: {n_feas}", ""]
     top = assessments.sort_values(["score", "h3_id", "charger_type"], ascending=[False, True, True]).head(10)
-    rows = [[r.h3_id, r.charger_type, f"{r.score:.1f}", f"{r.npv_eur:,.0f}", _payback(r.payback_years),
+    rows = [[cell(r.h3_id), r.charger_type, f"{r.score:.1f}", f"{r.npv_eur:,.0f}", _payback(r.payback_years),
              f"{r.confidence:.2f}", "yes" if r.feasible else "no"] for r in top.itertuples()]
     lines += _md_table(["Cell", "Charger", "Score", "NPV (EUR)", "Payback (y)", "Confidence", "Feasible"], rows)
     lines += ["", "## Limitations", "",

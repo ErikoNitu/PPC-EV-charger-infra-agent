@@ -11,7 +11,7 @@ import streamlit as st
 
 from app import data
 from app.theme import COMPONENT_COLORS, COMPONENT_NAMES, esc, eur, kpi_row, md, pill, stack, table
-from app.views import Ctx, cell_name, headroom_after
+from app.views import Ctx, cell_name, cell_sub, headroom_after
 from gridsight.agent.investment import BUDGET_EUR, N_SITES
 from gridsight.contracts.config import load_config
 from gridsight.planning import finance
@@ -61,16 +61,16 @@ def _min_spacing_km(sel: pd.DataFrame) -> float | None:
     return min(float(data.haversine_km(a[0], a[1], b[0], b[1])) for a, b in combinations(pts, 2))
 
 
-def _why(ilp: pd.DataFrame, greedy: pd.DataFrame, sa: pd.DataFrame) -> list[str]:
+def _why(ilp: pd.DataFrame, greedy: pd.DataFrame, sa: pd.DataFrame, names: dict | None = None) -> list[str]:
     key = lambda df: set(zip(df.h3_id, df.charger_type))  # noqa: E731
     out = []
     for h, t in sorted(key(greedy) - key(ilp)):
         r = sa[(sa.h3_id == h) & (sa.charger_type == t)].iloc[0]
-        out.append(f"Drops {cell_name(h)} {t} (NPV {eur(r.npv_eur)}): a different combination gives more total NPV "
+        out.append(f"Drops {cell_name(h, names)} {t} (NPV {eur(r.npv_eur)}): a different combination gives more total NPV "
                    "within the budget, spacing and transformer limits.")
     for h, t in sorted(key(ilp) - key(greedy)):
         r = sa[(sa.h3_id == h) & (sa.charger_type == t)].iloc[0]
-        out.append(f"Adds {cell_name(h)} {t}: NPV {eur(r.npv_eur)}, score {r.score / 100:.2f}.")
+        out.append(f"Adds {cell_name(h, names)} {t}: NPV {eur(r.npv_eur)}, score {r.score / 100:.2f}.")
     d = ilp.npv_eur.sum() - greedy.npv_eur.sum()
     out.append(f"Net effect: {eur(d)} total NPV versus greedy top-N." if out else
                "The integer program picks the same sites as greedy top-N under these settings.")
@@ -153,7 +153,8 @@ def render(ctx: Ctx) -> None:
             else:
                 grid = pill("n/a", "muted")
             pay = "never" if pd.isna(r.payback_years) else f"{r.payback_years:.1f} y"
-            rows.append(["✓" if i in hl else "", f"<b>{esc(cell_name(r.h3_id))}</b><br><span class='gs-sub'>"
+            rows.append(["✓" if i in hl else "", f"<b>{esc(cell_name(r.h3_id, ctx.names))}</b><br><span class='gs-sub'>"
+                         f"{esc(cell_sub(r.h3_id, ctx.names) + ' · ' if cell_sub(r.h3_id, ctx.names) else '')}"
                          f"{esc(r.charger_type)}{' · ' + esc(tl) if tl else ''}</span>",
                          f"<div style='display:flex;gap:8px;align-items:center'>{stack(parts)}"
                          f"<span class='mono'>{r.score / 100:.2f}</span></div>",
@@ -176,7 +177,7 @@ def render(ctx: Ctx) -> None:
     with side:
         with st.container(key="card_whygreedy"):
             md("<b>Why the portfolio differs from greedy</b>")
-            md("".join(f'<div class="gs-why"><div class="d">{esc(t)}</div></div>' for t in _why(ilp, greedy, sa)))
+            md("".join(f'<div class="gs-why"><div class="d">{esc(t)}</div></div>' for t in _why(ilp, greedy, sa, ctx.names)))
 
 
 def _geojson(sel: pd.DataFrame) -> str:
