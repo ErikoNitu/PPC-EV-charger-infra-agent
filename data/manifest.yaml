@@ -153,3 +153,31 @@ sources:
       confirmed. The CSV download link and field list were not verified, so no fetcher was written. Human decision needed.
     verified_sample: null
 
+  - name: ghsl_population_ghs_pop_r2023a
+    description: GHSL GHS-POP R2023A residential population, epoch 2020, 3 arc-second WGS84, aggregated per H3 cell (D6, GRI-13)
+    ticket: GRI-13
+    contract: cells (population column)
+    url: https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2020/GHS_POP_E2020_GLOBE_R2023A_4326_3ss_V1_0.tif
+    docs: https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php
+    registry: https://registry.opendata.aws/ghs-pop/ (S3 bucket arn:aws:s3:::jrc-ghsl/ghs-pop, managed by JRC)
+    licence: CC BY 4.0 (https://registry.opendata.aws/ghs-pop/); attribution required
+    attribution: "GHSL gridded population estimates (GHS-POP) R2023A, European Commission Joint Research Centre; GHSL Data Package 2023 (Schiavina, Freire, Carioli, MacManus and others)"
+    fetcher: gridsight/data/fetch_population_ghsl.py
+    output: ghsl_population.parquet
+    retrieved: "2026-11-07"
+    status: verified-full-source
+    source_file:
+      bytes: 12047498632
+      sha256: e4420c488de9483bc93498f5718367d71a9f85f72c8f94f33f495252cecd2561
+      raster: "432002 x 213822 pixels, EPSG:4326, float64, GLOBE, 3 arc-second"
+    run:
+      config: configs/default.yaml (bucharest bbox [44.33, 25.97, 44.55, 26.23], h3 resolution 8)
+      row_count: 687
+      total_population: 2076164
+      sha256: b10a4c1448648c51929f8fb17c32129f5d8597b7704f05b9eb408cd51da1fc92
+    notes: >-
+      Population is the sum of pixel values whose centre lies in the bbox, assigned to the H3 cell holding the
+      centre; nodata and non-positive pixels are dropped. The raw raster is kept outside git (not committed).
+      The official GHSL page offers tile downloads and a single-file product that was not yet published; the
+      bucket object above is the file that was verified. The JRC catalogue page returned a WAF rejection to
+      the retrieval session. Reading the raster requires rasterio, which is not in project dependencies.
