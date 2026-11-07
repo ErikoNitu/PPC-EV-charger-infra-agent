@@ -44,7 +44,7 @@ by the workflow; a secret that is not set is passed as an empty string.
 
 | Secret | Used by |
 |---|---|
-| `ACN_DATA_TOKEN` | ACN-Data session fetcher |
+| `ACN_DATA_TOKEN` | Not passed by the release workflow (ACN-Data licence unstated, source blocked); local use only |
 | `OPENCHARGEMAP_KEY` | OpenChargeMap station fetcher |
 | `ENTSOE_API_TOKEN` | ENTSO-E price fallback (the name `gridsight/data/prices.py` reads) |
 
