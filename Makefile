@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 .PHONY: setup data train eval error-analysis run app test check stress
 setup:
-	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+	python3 -m venv .venv && .venv/bin/pip install -e ".[dev,geo]"
 FETCH ?= 0
 data:        ## make data: pull latest data-vN release; make data FETCH=1: re-fetch from sources
 	@if [ "$(FETCH)" = "1" ]; then PY=$(PY) bash scripts/fetch_all.sh; else bash scripts/pull_data.sh; fi
