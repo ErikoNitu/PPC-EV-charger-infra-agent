@@ -1,0 +1,52 @@
+"""Model A feature pipeline (site-level hourly demand).
+
+Leakage rule: for a forecast issued at `start`, only rows with ts < start from
+`site_hourly` may be used. Lag features whose source hour is >= start are NaN.
+Weather for target hours is treated as a (perfect) weather forecast, which is
+available at forecast time in operation; this is stated as a limitation.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+FEATURE_COLUMNS = ["hour", "dow", "is_weekend", "lag_24h", "lag_168h", "mean_same_hour_7d",
+                   "recent_24h_mean", "temp_c", "precip_mm"]
+
+
+def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site_ids: list[str],
+                   start: pd.Timestamp, horizon_h: int = 24) -> pd.DataFrame:
+    """One row per (entity_id, ts) for ts in [start, start + horizon_h), using only ts < start."""
+    start = pd.Timestamp(start)
+    hist = site_hourly[site_hourly.ts < start]
+    targets = pd.date_range(start, periods=horizon_h, freq="h")
+    wx = None
+    if weather is not None:
+        wx = weather.drop_duplicates("ts").set_index("ts")
+    parts = []
+    for sid in site_ids:
+        s = hist[hist.site_id == sid].drop_duplicates("ts").set_index("ts").energy_kwh
+        f = pd.DataFrame({"entity_id": sid, "ts": targets})
+        f["hour"] = f.ts.dt.hour
+        f["dow"] = f.ts.dt.day_of_week
+        f["is_weekend"] = (f.dow >= 5).astype(int)
+        f["lag_24h"] = s.reindex(f.ts - pd.Timedelta(hours=24)).to_numpy()
+        f["lag_168h"] = s.reindex(f.ts - pd.Timedelta(hours=168)).to_numpy()
+        same = np.vstack([s.reindex(f.ts - pd.Timedelta(days=d)).to_numpy() for d in range(1, 8)])
+        with np.errstate(all="ignore"):
+            f["mean_same_hour_7d"] = np.nanmean(same, axis=0) if np.isfinite(same).any() else np.nan
+        recent = s[s.index >= start - pd.Timedelta(hours=24)]
+        f["recent_24h_mean"] = recent.mean() if len(recent) else np.nan
+        f["temp_c"] = wx.temp_c.reindex(f.ts).to_numpy() if wx is not None else np.nan
+        f["precip_mm"] = wx.precip_mm.reindex(f.ts).to_numpy() if wx is not None else np.nan
+        parts.append(f)
+    return pd.concat(parts, ignore_index=True)
+
+
+def build_training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, issue_times,
+                         horizon_h: int = 24) -> pd.DataFrame:
+    """Features for each issue time (each using data strictly before it) plus the `y` target."""
+    sites = sorted(site_hourly.site_id.unique())
+    truth = site_hourly.rename(columns={"site_id": "entity_id", "energy_kwh": "y"})[["entity_id", "ts", "y"]]
+    frames = [build_features(site_hourly, weather, sites, t, horizon_h) for t in issue_times]
+    return pd.concat(frames, ignore_index=True).merge(truth, on=["entity_id", "ts"], how="left")
