@@ -129,12 +129,23 @@ def test_training_frame_row_count_is_issues_times_sites_times_horizon(history, w
     assert set(t.entity_id) == {"s0", "s1"}
 
 
-# --- known defect, tracked in GRI-43 ------------------------------------------------------
+# --- regression for GRI-43 ------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-43: duplicate (site_id, ts) in site_hourly duplicates training rows")
 def test_training_frame_is_one_row_per_entity_and_hour_even_with_duplicate_history(history, weather):
     # Duplicate the row for START + 3 h (a target hour of the issue time), which history index 29 * 24 + 3 holds.
     dup = pd.concat([history, history.iloc[[29 * 24 + 3]].assign(energy_kwh=1e6)], ignore_index=True)
     assert dup.iloc[29 * 24 + 3].ts == START + pd.Timedelta(hours=3)
     t = build_training_frame(dup, weather, [START], horizon_h=24)
     assert not t.duplicated(["entity_id", "ts"]).any()
+
+
+def test_training_frame_duplicate_history_keeps_first_row_as_target(history, weather):
+    """GRI-43: duplicates are deduped keep-first (same rule as build_features); y is the first value."""
+    i = 29 * 24 + 3
+    first = float(history.iloc[i].energy_kwh)
+    dup = pd.concat([history, history.iloc[[i]].assign(energy_kwh=1e6)], ignore_index=True)
+    t = build_training_frame(dup, weather, [START], horizon_h=24)
+    clean = build_training_frame(history, weather, [START], horizon_h=24)
+    assert len(t) == len(clean)
+    row = t[(t.entity_id == history.iloc[i].site_id) & (t.ts == START + pd.Timedelta(hours=3))]
+    assert len(row) == 1 and row.y.iloc[0] == first
