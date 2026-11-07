@@ -132,9 +132,8 @@ def test_quantiles_stay_ordered_on_noisy_history(cls):
     assert ((f.p10 <= f.p50) & (f.p50 <= f.p90)).all()
 
 
-# --- known defect, tracked in GRI-46 ------------------------------------------------------
+# --- regression for GRI-46 ------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-46: SeasonalNaive p50 is re-sorted when its band is one-sided")
 def test_seasonal_naive_p50_is_the_seasonal_value_on_a_steadily_rising_history():
     # Week-over-week error is +1 everywhere, so the p10 and p90 offsets are both +1 and sort_values moves the
     # median. The point forecast of a seasonal naive model should stay the value one week earlier (3.0).
@@ -142,3 +141,23 @@ def test_seasonal_naive_p50_is_the_seasonal_value_on_a_steadily_rising_history()
     m.fit(_weekly_ramp())
     f = m.predict(["s0"], START, 24)
     assert f.p50.to_numpy() == pytest.approx(np.full(24, 3.0))
+
+
+def test_seasonal_naive_p50_is_the_seasonal_value_on_a_steadily_falling_history():
+    """GRI-46: both error offsets negative must not pull p50 down; band stays ordered around p50."""
+    h = _weekly_ramp()
+    h["energy_kwh"] = 10.0 - h["energy_kwh"]  # weeks 10, 9, 8, 7 -> week-over-week error -1
+    m = SeasonalNaive()
+    m.fit(h)
+    f = m.predict(["s0"], START, 24)
+    assert f.p50.to_numpy() == pytest.approx(np.full(24, 7.0))
+    assert ((f.p10 <= f.p50) & (f.p50 <= f.p90)).all()
+
+
+def test_hour_of_week_mean_median_is_the_bucket_mean_on_a_ramp():
+    """GRI-46 check: HourOfWeekMean clips its band around the mean (min/max), so p50 is never moved."""
+    m = HourOfWeekMean()
+    m.fit(_weekly_ramp())
+    f = m.predict(["s0"], START, 24)
+    assert f.p50.to_numpy() == pytest.approx(np.full(24, 1.5))
+    assert ((f.p10 <= f.p50) & (f.p50 <= f.p90)).all()
