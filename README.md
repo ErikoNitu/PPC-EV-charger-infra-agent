@@ -1,0 +1,76 @@
+# GridSight
+
+An AI agent for EV charging infrastructure in Bucharest (Smarthack XI 2026, PPC track). It answers two questions
+with one pipeline:
+
+1. **Planning:** where should the next charging hubs go, given demand, existing stations, a budget and grid headroom?
+2. **Operations:** how should one hub share its charging power over the next 24 h so drivers get their energy,
+   costs drop and the transformer is not overloaded?
+
+Scope: [GridSight_revised.md](GridSight_revised.md). Data and licences: [DATA_SOURCES.md](DATA_SOURCES.md).
+Generated results: [reports/](reports/README.md).
+
+## Quick start
+
+Needs Python 3.11+ on Linux/macOS/WSL.
+
+```bash
+make setup                 # .venv with all dependencies
+make data FETCH=1          # download and process the real data into data/processed/ (about 2 minutes, no keys needed)
+make train                 # tune Model A on validation, save the model (about 7 minutes)
+make eval                  # test-set metrics, full pipeline run, rebuild reports/
+make app                   # dashboard at http://localhost:8501 (press Enter at Streamlit's email prompt)
+```
+
+`make run` re-runs only the pipeline. Without `make data FETCH=1`, every command falls back to synthetic data, so
+the repo works on a clean clone without network access (this is what CI runs).
+
+Optional API keys, read from the environment only (e.g. `set -a; source .env; set +a`, `.env` is gitignored):
+`ACN_DATA_TOKEN` (ACN-Data sessions), `OPENCHARGEMAP_KEY` (station power ratings), `ENTSOE_API_TOKEN` (price
+fallback). None is needed for the default run.
+
+## What the pipeline does
+
+`python -m gridsight.run --date 2025-06-12 --data-dir data/processed` runs end to end with no manual step:
+
+| Step | What | Code |
+|---|---|---|
+| Perceive | Load and validate inputs; bad rows are flagged, never silently dropped | `agent/real_data.py`, `agent/validation.py` |
+| Estimate | Model A: LightGBM quantile forecast (P10/P50/P90) of hourly energy per site | `models/lgbm.py` |
+| Simulate | pandapower grid check: transformer loading, voltage, headroom | `grid/network.py` |
+| Decide | Receding-horizon LP charging schedule with a P90 reserve vs uncontrolled charging; site scoring and ILP portfolio vs greedy | `ops/lp_controller.py`, `agent/operations.py`, `planning/` |
+| Act | Schedule (CSV), alerts, investment report, human-review queue | `agent/outputs.py` |
+| Explain | SHAP attributions per forecast, binding constraint per schedule, score breakdown per site | `explain/` |
+
+Outputs land in `outputs/`: `schedule.csv`, `forecast.csv`, `ops_kpis.csv`, `grid_check_result.csv`,
+`site_assessment.parquet`, `investment_report.md`, `alerts.json`, `decision_log.json`, `review_queue.json`, `report.md`.
+
+## Models and evaluation
+
+- **Model A (day-ahead site demand).** Trained on 3 years of real Palo Alto sessions (11 sites). Time-based
+  splits in `configs/default.yaml`: train 2017-10 to 2019-06, validation 2019-Q3, test 2019-Q4. The COVID
+  lockdown quarter (2020-Q2, demand -80%) is reported separately as a stress window. Baselines: seasonal naive
+  and hour-of-week mean. Metrics: pinball loss, MAE, WAPE, P10–P90 coverage. See [reports/model_a.md](reports/model_a.md).
+- **Error analysis** by slice (holidays, low-traffic sites, ramp-ups, data gaps) with a holiday-calendar fix:
+  `make error-analysis` writes [reports/error_analysis_palo_alto.md](reports/error_analysis_palo_alto.md).
+- **Site demand (Model B).** A learned model needs several cities with both stations and sessions; only one is
+  available, so a leave-one-city-out estimate would not be honest. The pipeline uses the scope document's
+  transparent fallback: a weighted POI/road/population score, anchored on real Palo Alto site energy and reduced
+  by nearby competition (`planning/heuristic_demand.py`). Its confidence is discounted in every decision.
+
+## Robustness
+
+Input validation and cleaning with logged reasons, fallback to a baseline forecast when the model fails or history
+is too short, low-confidence decisions routed to a human-review queue, and runnable stress scenarios for bad and
+missing data (`make stress`, [docs/stress_scenarios.md](docs/stress_scenarios.md)).
+
+## What is real and what is not
+
+Real: Palo Alto sessions and weather, Bucharest stations, POIs, roads, population, prices and solar.
+Synthetic: the distribution grid (PPC data is not public). Transplanted: the operations hub replays a Palo Alto
+site in Bucharest time, because no public Romanian session data exists. Details in [DATA_SOURCES.md](DATA_SOURCES.md).
+
+## Development
+
+`make check` runs ruff and the test suite (tests never use the network). Contributor and agent workflow:
+[AGENTS.md](AGENTS.md). Data releases: [docs/data-release.md](docs/data-release.md).
