@@ -1,0 +1,24 @@
+city: bucharest
+bbox: [44.33, 25.97, 44.55, 26.23]   # south, west, north, east
+h3_resolution: 8
+seeds: {global: 42}
+splits:                     # test range readable ONLY by gridsight.models.evaluation
+  train: ["2018-01-01", "2019-12-31"]
+  val:   ["2020-01-01", "2020-03-31"]
+  test:  ["2020-04-01", "2020-06-30"]
+confidence:
+  max_interval_width_ratio: 1.5   # (p90-p10)/max(p50,eps) above this -> human review
+  min_history_hours: 168
+  max_gap_fraction: 0.2
+grid:
+  max_loading_pct: 100
+  voltage_pu: [0.95, 1.05]
+financial:
+  discount_rate: 0.08
+  horizon_years: 10
+  tariff_eur_per_kwh: 0.45
+  charger_types:
+    AC22:  {power_kw: 22,  capex_eur: 2500}
+    DC50:  {power_kw: 50,  capex_eur: 25000}
+    DC150: {power_kw: 150, capex_eur: 70000}
+  ev_growth_multiplier_per_year: 1.2
