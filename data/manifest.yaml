@@ -11,6 +11,7 @@ sources:
     licence: CC BY 4.0 (https://open-meteo.com/en/terms); attribution required; free non-commercial API limits apply
     retrieved: "2026-11-07"
     status: verified-sample
+    local_run: {module: gridsight/data/fetch_city_series.py, output: weather_bucharest.parquet, range: [2024-01-01, 2025-12-31], row_count: 17544, sha256: 46d7b7032081cb684b092606210ba70377287a90cc86014c23828aeb5be5eefa}
     verified_sample:
       request: "latitude=44.44&longitude=26.10&start_date=2020-01-01&end_date=2020-01-07&hourly=temperature_2m,precipitation&timezone=GMT"
       format: json
@@ -27,6 +28,7 @@ sources:
     licence: Reuse under the Commission reuse policy (Decision 2011/833/EU), per https://joint-research-centre.ec.europa.eu/about-us/service-standards-and-principles/data-policy_en; attribution "PVGIS (c) European Union". Exact licence string not stated on the pages checked.
     retrieved: "2026-11-07"
     status: verified-sample
+    local_run: {module: gridsight/data/fetch_city_series.py, output: pv_profile_bucharest.parquet, year: 2023, row_count: 8760, sha256: 7d2729b50d2c353f8a1e3e4b4e879c226d0de94c390418686d25fba434584aa8}
     licence_status: needs-human-confirmation
     verified_sample:
       request: "lat=44.44&lon=26.10&startyear=2020&endyear=2020&pvcalculation=1&peakpower=1&loss=14&outputformat=csv"
@@ -44,6 +46,7 @@ sources:
     licence: OPCOM disclaimer (https://opcom.ro/disclaimer/133/en). Non-commercial use only, internal company use only, must cite OPCOM, no public display or media use. Redistribution is not covered.
     retrieved: "2026-11-07"
     status: licence-review
+    local_run: {module: gridsight/data/fetch_city_series.py --with-opcom, output: prices_opcom.parquet, range: [2024-01-01, 2025-12-31], row_count: 24171, sha256: 7e19b70569007b49f9a0c6e94e9bedbe2f5e932f2137456f0ac69b189f9a5fad, note: "15-minute intervals from Oct 2025; internal use only, not in public releases"}
     blocked_reason: >-
       Publishing prices in the data-vN GitHub release (D8) would be public redistribution, which the disclaimer
       does not allow. Human decision needed before any release includes OPCOM prices. Fetching for internal
@@ -75,9 +78,10 @@ sources:
     licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
     fetcher: gridsight/data/fetch_osm_poi_roads.py
     output: osm_poi_roads.parquet
-    retrieval_date: pending   # filled by the data-fetch workflow run
-    row_count: pending
-    sha256: pending
+    retrieval_date: "2026-11-07"   # local run, Bucharest bbox from configs/default.yaml, H3 res 8
+    row_count: 642
+    sha256: bfe5dd1fc1f4f9a4ed39420926dae3b4a93453380e86ed33fde17f1a572ec49d
+    status: verified-full-source
 
   - id: acn_data_sessions
     ticket: GRI-10
@@ -102,24 +106,36 @@ sources:
       userInputs; the docs summary did not list them there, so they are nullable and unverified against a live response.
       City for office001 is unknown.
 
-  # GRI-10: the three sources below have no fetcher module yet. No verified download endpoint or
-  # field list was found, so no URL is guessed and `scripts/fetch_all.sh` is not given a broken module.
-
   - id: palo_alto_sessions
     ticket: GRI-10
     contract: sessions
-    module: null
-    url: null
-    docs: null
-    licence: not determined (no public session dataset found)
+    module: gridsight/data/fetch_palo_alto.py
+    url: https://data.paloalto.gov/datasets/194693-electric-vehicle-charging-station-usage-july-2011-dec-2020.download/
+    docs: https://data.paloalto.gov/datasets/194693/electric-vehicle-charging-station-usage-july-2011-dec-2020/
+    mirror: https://openenergyhub.ornl.gov/explore/dataset/electric-vehicle-charging-station-usage-july-2011-dec-2020/
+    licence: >-
+      The City of Palo Alto portal footer marks its material as open data under the Open Data Commons PDDL
+      (http://opendatacommons.org/licenses/pddl/). The dataset page and the ORNL mirror state no dataset-specific
+      licence ("No license, or terms of use, asserted by data producer").
+    licence_status: needs-human-confirmation
     retrieved: "2026-11-07"
-    status: data-blocked
-    blocked_reason: >-
-      No documented public Palo Alto EV charging session dataset was found. The City of Palo Alto open data
-      portal (data.cityofpaloalto.org) was searched without result. The 2025 multifamily EV rebate terms say
-      CPAU receives charging information from networked chargers; that is not a public dataset.
-      Needs a human lead (a named portal dataset or a data-sharing agreement).
-    verified_sample: null
+    status: verified-full-source
+    source_file:
+      format: csv (UTF-8 with BOM), 33 columns, local wall times labelled PDT/PST/UTC
+      row_count: 259415
+      bytes: 85445823
+      sha256: e65f5f5d3861cdd6bf3da2de97aabe590d7708e001db1532202eec52081ba82c
+      coverage: 2011-07-29 to 2020-12-31, 47 stations at about 20 addresses
+    run:
+      sessions_valid: 259358
+      sessions_flagged: 57   # 17 duplicate_session, 40 missing_required_field
+      site_hourly: {window: [2017-10-01, 2021-01-01], rows: 223356, sites: 11}
+    notes: >-
+      No kWh requested or requested departure (nullable in the contract). Sessions fall about 80% from
+      2020Q1 to 2020Q2 (COVID shelter-in-place), which coincides with the configured test split.
+
+  # GRI-10: the two sources below have no fetcher module yet. No verified download endpoint or
+  # field list was found, so no URL is guessed and `scripts/fetch_all.sh` is not given a broken module.
 
   - id: boulder_ev_sessions
     ticket: GRI-10
@@ -170,6 +186,12 @@ sources:
       bytes: 12047498632
       sha256: e4420c488de9483bc93498f5718367d71a9f85f72c8f94f33f495252cecd2561
       raster: "432002 x 213822 pixels, EPSG:4326, float64, GLOBE, 3 arc-second"
+    remote_run:   # `python -m gridsight.data.fetch_population_ghsl --out data/processed` (default --remote)
+      retrieved: "2026-11-07"
+      method: GDAL /vsicurl/ windowed read of the bucket GeoTIFF (tiled 512x512), no full download
+      row_count: 687
+      total_population: 2076164   # identical to the full checksum-verified run below
+      sha256: 8445ee0c5186711f7fa1367237823b02fdb65d1208c636e7be2504696911fc59   # parquet bytes differ from the run below (writer version); values match
     run:
       config: configs/default.yaml (bucharest bbox [44.33, 25.97, 44.55, 26.23], h3 resolution 8)
       row_count: 687
@@ -213,9 +235,8 @@ sources:
     attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
     fetcher: gridsight/data/fetch_stations.py
     output: stations.parquet (source column value openstreetmap)
-    retrieval_date: pending   # filled by the data-fetch workflow run
-    row_count: pending
-    sha256: pending
-    status: pending-live-run
-    blocked_reason: >-
-      Overpass is unreachable from the build sandbox, so the live run is left to the data-fetch workflow. Tests run on a hand-made fixture only.
+    retrieval_date: "2026-11-07"   # local run, Bucharest bbox, OpenChargeMap skipped (no key)
+    row_count: 118
+    sha256: 434f5e23311572fcf8905128006b82aa4a0b5943c548e7984dc858f9538d22ae
+    status: verified-full-source
+    notes: OSM power tags are often missing, so max_power_kw is frequently the parser default.

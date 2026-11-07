@@ -126,7 +126,8 @@ def entity_confidence(fc: pd.DataFrame, stats: pd.DataFrame, cfg: dict) -> pd.Da
     st = stats.set_index("site_id")
     rows = []
     for ent, g in fc.groupby("entity_id"):
-        ratio = float(((g.p90 - g.p10) / np.maximum(g.p50, EPS)).median())
+        # energy-weighted over the horizon: hours with p50 near 0 (nights) cannot blow the ratio up
+        ratio = float((g.p90 - g.p10).sum() / max(float(g.p50.sum()), EPS))
         hist = float(st.history_hours.get(ent, 0))
         gap = float(st.gap_fraction.get(ent, 1.0))
         reasons = []

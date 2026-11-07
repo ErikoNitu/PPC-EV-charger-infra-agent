@@ -1,0 +1,13 @@
+# Dashboard theme (matches app/theme.py) and no first-run prompt.
+[theme]
+primaryColor = "#0f766e"
+backgroundColor = "#f3f4f1"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1f2933"
+font = "sans serif"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

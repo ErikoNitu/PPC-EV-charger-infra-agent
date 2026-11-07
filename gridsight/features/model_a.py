@@ -16,11 +16,14 @@ FEATURE_COLUMNS = ["hour", "dow", "is_weekend", "lag_24h", "lag_168h", "mean_sam
                    "recent_24h_mean", "temp_c", "precip_mm"]
 # GRI-30 fix: baseline features plus holiday-calendar features (known in advance, no leakage).
 EXTENDED_FEATURE_COLUMNS = FEATURE_COLUMNS + CALENDAR_COLUMNS
-FEATURE_SETS = {"base": FEATURE_COLUMNS, "calendar": EXTENDED_FEATURE_COLUMNS}
+FEATURE_SETS = {"base": FEATURE_COLUMNS, "calendar": EXTENDED_FEATURE_COLUMNS,
+                "calendar_us": EXTENDED_FEATURE_COLUMNS, "calendar_ro": EXTENDED_FEATURE_COLUMNS}
+# holiday calendar per feature set (gridsight.features.calendar): legacy fixed dates, or a country
+CALENDAR_OF = {"base": False, "calendar": True, "calendar_us": "US", "calendar_ro": "RO"}
 
 
 def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site_ids: list[str],
-                   start: pd.Timestamp, horizon_h: int = 24, calendar: bool = False) -> pd.DataFrame:
+                   start: pd.Timestamp, horizon_h: int = 24, calendar: bool | str = False) -> pd.DataFrame:
     """One row per (entity_id, ts) for ts in [start, start + horizon_h), using only ts < start."""
     start = pd.Timestamp(start)
     hist = site_hourly[site_hourly.ts < start]
@@ -35,7 +38,7 @@ def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site
         f["hour"] = f.ts.dt.hour
         f["dow"] = f.ts.dt.day_of_week
         f["is_weekend"] = (f.dow >= 5).astype(int)
-        for c, v in (calendar_features(pd.DatetimeIndex(f.ts)) if calendar else {}).items():
+        for c, v in (calendar_features(pd.DatetimeIndex(f.ts), calendar) if calendar else {}).items():
             f[c] = v
         f["lag_24h"] = s.reindex(f.ts - pd.Timedelta(hours=24)).to_numpy()
         f["lag_168h"] = s.reindex(f.ts - pd.Timedelta(hours=168)).to_numpy()
@@ -51,7 +54,7 @@ def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site
 
 
 def build_training_frame(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, issue_times,
-                         horizon_h: int = 24, calendar: bool = False) -> pd.DataFrame:
+                         horizon_h: int = 24, calendar: bool | str = False) -> pd.DataFrame:
     """Features for each issue time (each using data strictly before it) plus the `y` target.
 
     One row per (entity_id, ts, issue time). The `site_hourly` contract does not guarantee unique

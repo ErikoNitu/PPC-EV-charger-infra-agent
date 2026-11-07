@@ -14,7 +14,7 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
-from gridsight.features.model_a import FEATURE_COLUMNS, build_features
+from gridsight.features.model_a import build_features
 
 
 class Explainer(Protocol):
@@ -45,7 +45,7 @@ class LGBMExplainer:
         self.model, self.target = model, target
 
     def explain_rows(self, X: pd.DataFrame, top_k: int = 5) -> dict:
-        X = X[FEATURE_COLUMNS]
+        X = X[self.model.features]
         contrib = self.model.models[self.target].predict(X, pred_contrib=True)
         return {"method": "lightgbm_pred_contrib (TreeSHAP)", "model": self.model.version,
                 "target": self.target, "base_value": round(float(np.mean(contrib[:, -1])), 6),
@@ -54,7 +54,7 @@ class LGBMExplainer:
     def explain_entity(self, entity_id: str, start: pd.Timestamp, horizon_h: int = 24, top_k: int = 5) -> dict:
         """Attribution of the forecast for one site over [start, start + horizon_h)."""
         m = self.model
-        f = build_features(m._hist, m._weather, [entity_id], pd.Timestamp(start), horizon_h)
+        f = build_features(m._hist, m._weather, [entity_id], pd.Timestamp(start), horizon_h, m.calendar)
         return self.explain_rows(f, top_k)
 
 
