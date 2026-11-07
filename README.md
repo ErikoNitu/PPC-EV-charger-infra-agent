@@ -118,6 +118,14 @@ their cards rather than widening the page.
   transparent fallback: a weighted POI/road/population score, anchored on real Palo Alto site energy and reduced
   by nearby competition (`planning/heuristic_demand.py`). Its confidence is discounted in every decision.
 
+## Optional hub world model
+
+The standalone world model combines learned transformer loading/voltage with exact energy accounting.
+An optional PyTorch ensemble supports NVIDIA GPUs, varying power factor/supply voltage, batched rollouts,
+and model-disagreement estimates. See [the RTX 5070 setup and training guide](docs/world_model.md).
+The original CPU workflow remains `make world-train`, `make world-eval`, `make world-demo`; it uses
+LightGBM and writes to `outputs/world_model/`. Both backends evaluate unseen simulated days against a baseline.
+
 ## Robustness
 
 Input validation and cleaning with logged reasons, fallback to a baseline forecast when the model fails or history
