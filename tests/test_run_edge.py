@@ -9,7 +9,8 @@ import pandas as pd
 from gridsight.contracts.schemas import validate
 from gridsight.run import main, run
 
-FILES = ["alerts.json", "decision_log.json", "report.md", "schedule.csv"]
+# Output files written by gridsight.run.run (A2 added review_queue.json).
+FILES = ["alerts.json", "decision_log.json", "report.md", "review_queue.json", "schedule.csv"]
 
 
 def test_run_creates_missing_nested_output_directory(tmp_path):
@@ -34,16 +35,22 @@ def test_run_schedule_file_is_contract_valid(tmp_path):
     assert len(sched) == 24  # one stub charger, 24 hourly rows for the requested day
 
 
-def test_run_logs_an_alert_for_the_fallback_forecast_and_flags_review(tmp_path):
+def test_run_routes_fallback_forecast_to_alerts_and_review_queue(tmp_path):
+    # A2 routing: a nominal run records only schedule decisions. The fallback is reported in alerts.json and
+    # in the review reasons of the schedule decisions (and the review queue), not as an `alert` decision.
+    # A decision-level `alert` is recorded only for degraded runs (see gridsight/run.py).
     run("bucharest", "2025-06-12", tmp_path)
     dec = pd.read_json(tmp_path / "decision_log.json", orient="records")
-    assert set(dec.type) == {"alert", "schedule"}
-    assert dec.loc[dec.type == "alert", "status"].tolist() == ["auto"]
+    assert set(dec.type) == {"schedule"}
     report = (tmp_path / "report.md").read_text()
-    assert "Decisions: 2 (1 need human review)" in report
-    assert "Alerts: 1" in report
+    n_review = int((dec.status == "human_review").sum())
+    assert f"Decisions: {len(dec)} ({n_review} need human review)" in report
     alerts = json.loads((tmp_path / "alerts.json").read_text())
-    assert alerts[0]["message"] == "forecast uses fallback baseline"
+    assert any(a["message"] == "forecast uses fallback baseline" for a in alerts)
+    assert f"Alerts: {len(alerts)}" in report
+    queue = json.loads((tmp_path / "review_queue.json").read_text())
+    assert queue and all(q["decision_id"] in set(dec.decision_id) for q in queue)
+    assert any("fallback forecast used" in q["reasons"] for q in queue)
 
 
 def test_run_timestamp_in_log_matches_the_requested_date(tmp_path):
@@ -57,4 +64,7 @@ def test_cli_main_prints_json_file_list(tmp_path, monkeypatch, capsys):
                                       "--out", str(tmp_path)])
     main()
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert printed == {"files": FILES}
+    assert set(printed) == {"files", "review_entries", "n_alerts"}
+    assert printed["files"] == FILES
+    assert printed["review_entries"] == len(json.loads((tmp_path / "review_queue.json").read_text()))
+    assert printed["n_alerts"] == len(json.loads((tmp_path / "alerts.json").read_text()))
