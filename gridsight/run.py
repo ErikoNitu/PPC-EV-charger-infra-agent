@@ -20,9 +20,7 @@ import pandas as pd
 
 from gridsight.agent.decision_log import DecisionLog
 from gridsight.agent.investment import (
-    BUDGET_EUR,
     LOW_CONFIDENCE,
-    N_SITES,
     PLANNING_MODEL_VERSION,
     alert,
     plan_investment,
@@ -46,8 +44,10 @@ from gridsight.agent.validation import (
     repair_forecast,
     sanitize_site_hourly,
 )
+from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 from gridsight.explain import build_explanation, explain_binding_constraints, similar_stations
+from gridsight.planning.portfolio import planning_param
 from gridsight.synthetic.generate import generate
 
 DEFAULT_MODEL_DIR = Path("outputs/model_a/model")
@@ -141,7 +141,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         plan_unavailable = "data has no cells or grid_zones"
     else:
         try:
-            plan = plan_investment(data["cells"], data["grid_zones"], ts, n_sites=N_SITES, budget_eur=BUDGET_EUR)
+            plan = plan_investment(data["cells"], data["grid_zones"], ts)
         except Exception as exc:  # noqa: BLE001 - a planning failure must never crash the run
             plan_unavailable = f"{type(exc).__name__}: {exc}"
     if plan is not None:
@@ -234,9 +234,11 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
                  data_note=REAL_REPORT_NOTE if real else None, sections=_report_sections(notes, ops_res))
     if plan is not None:
         write_site_assessment(plan.assessments, out / "site_assessment.parquet")
+    plan_cfg = load_config()
     write_investment_report(city, date, plan.assessments if plan else None,
                             plan.selection if plan else pd.DataFrame(), out / "investment_report.md",
-                            budget_eur=BUDGET_EUR, n_sites=N_SITES, low_confidence=LOW_CONFIDENCE,
+                            budget_eur=planning_param(plan_cfg, "budget_eur"),
+                            n_sites=int(planning_param(plan_cfg, "max_sites")), low_confidence=LOW_CONFIDENCE,
                             unavailable=plan_unavailable, data_note=REAL_INVEST_NOTE if real else None, names=cell_names)
     clock.mark("act")
     meta = _run_meta(city, date, seed, data_dir, clock, sh, sites, fc, ops_res, plan, plan_unavailable, dec, queue,

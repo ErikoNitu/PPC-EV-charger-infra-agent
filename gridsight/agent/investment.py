@@ -17,16 +17,15 @@ import h3
 import numpy as np
 import pandas as pd
 
+from gridsight.contracts.config import load_config
 from gridsight.contracts.schemas import validate
 from gridsight.grid.network import PandapowerGrid
 from gridsight.planning import finance
-from gridsight.planning.portfolio import ilp_select
+from gridsight.planning.portfolio import ilp_select, planning_param
 from gridsight.planning.site_scoring import SitePlanner
 
 PLANNING_MODEL_VERSION = "heuristic-label-kwh-0"
 FORECAST_COLS = ["entity_id", "ts", "p10", "p50", "p90", "model_version", "is_fallback"]
-N_SITES = 3                  # max sites in the portfolio (code default, not in configs/default.yaml)
-BUDGET_EUR = 100_000.0       # capex budget for the portfolio (code default)
 LOW_CONFIDENCE = 0.5         # selected sites below this confidence go to human review
 P10_RATIO, P90_RATIO = 0.8, 1.25
 CENTER = (44.4268, 26.1025)  # Bucharest, as in app/demo_outputs.py
@@ -142,8 +141,14 @@ class _MemoGrid:
 
 
 def plan_investment(cells: pd.DataFrame, grid_zones: pd.DataFrame, ts: pd.DatetimeIndex, *,
-                    n_sites: int = N_SITES, budget_eur: float = BUDGET_EUR) -> InvestmentPlan:
-    """Score every cell x charger type, select a portfolio, and collect grid alerts."""
+                    n_sites: int | None = None, budget_eur: float | None = None) -> InvestmentPlan:
+    """Score every cell x charger type, select a portfolio, and collect grid alerts.
+
+    `n_sites` and `budget_eur` default to `planning.max_sites` / `planning.budget_eur` in the config.
+    """
+    cfg = load_config()
+    n_sites = int(planning_param(cfg, "max_sites")) if n_sites is None else n_sites
+    budget_eur = planning_param(cfg, "budget_eur") if budget_eur is None else budget_eur
     ts_iso = ts[0].isoformat()
     alerts: list[dict] = []
     cells, zones, n_relabelled = relabel_to_h3(cells, grid_zones)
