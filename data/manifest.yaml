@@ -269,3 +269,31 @@ sources:
       rows). The typical power per socket type (type2 22, type2_combo/chademo/type1_combo 50, tesla 120 kW) and
       the 11 kW default are team ASSUMPTIONS, not sourced figures (TYPICAL_SOCKET_KW, DEFAULT_CONNECTOR_KW in
       the fetcher). max_power_kw stays one value per station (per-connector power); the planner sums it per cell.
+
+  - id: osm_power_substations_transformers
+    ticket: GRI-58
+    contract: grid_zones (positions only; extra columns transformer_source, trafo_lat, trafo_lon)
+    module: gridsight/data/fetch_grid_osm.py
+    url: https://overpass-api.de/api/interpreter
+    docs: https://wiki.openstreetmap.org/wiki/Tag:power%3Dsubstation
+    licence: ODbL 1.0 (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors
+    attribution: "(c) OpenStreetMap contributors, ODbL 1.0"
+    fetcher: gridsight/data/fetch_grid_osm.py
+    output: grid_osm.parquet
+    retrieval_date: "2026-11-07"   # local run, Bucharest bbox from configs/default.yaml
+    row_count: 240
+    sha256: 896fe8c9b6bb57ad208a9b8c03f92f929a04de277feaff81b4144a2c272e9fae
+    status: verified-full-source
+    notes: |
+      207 power=substation + 33 power=transformer; 184 remain after dropping substation=heat-exchanger (45),
+      transmission (11), generation (1) and transition (1). Coverage: 46 of 116 res-7 cells hold an element (40%;
+      41 or 35% for distribution only). OSM has no ratings and only 19 elements carry a voltage tag.
+      Untagged substations (91) are kept as possible distribution substations: a limitation.
+
+# Grid elements: real or assumed (GRI-58). Written per row to outputs/grid_zones.csv and stated in reports/ and the
+# dashboard Map page.
+grid_elements:
+  - {element: transformer position, status: real where an OSM element is within 500 m of the cell, else assumed, source: osm_power_substations_transformers, fallback: one transformer per H3 res-7 parent}
+  - {element: transformer rating, status: assumed, rule: "250/400/630 kVA by hex id of the res-7 parent (RATINGS_KVA in agent/real_data.py)", sensitivity: reports/investment.md}
+  - {element: base-load profile, status: assumed, rule: "synthetic_residential/commercial/mixed by POI mix (gridsight/grid/profiles.py)"}
+  - {element: cell-to-transformer mapping, status: assumed, rule: nearest OSM element within 500 m; not the operator topology}
