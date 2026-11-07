@@ -153,11 +153,30 @@ def test_every_kpi_name_in_the_spec_list_is_a_function():
         assert callable(getattr(kpis, name))
 
 
-# --- known defect, tracked in GRI-45 ---------------------------------------------------------
+# --- duplicate price timestamps (GRI-45) -----------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-45: duplicate price timestamps give an opaque pandas error")
 def test_energy_cost_duplicate_price_timestamps_has_clear_error():
     sched = _sched([("a", 0, 10.0)])
     prices = pd.DataFrame({"ts": [T0.floor("h"), T0.floor("h")], "eur_per_mwh": [100.0, 200.0]})
-    with pytest.raises(ValueError, match="duplicate|unique"):
+    with pytest.raises(ValueError, match="duplicate price timestamps"):
         kpis.energy_cost_eur(sched, prices)
+
+
+def test_energy_cost_duplicate_error_names_the_duplicated_timestamp():
+    dup = T0.floor("h")
+    sched = _sched([("a", 0, 10.0)])
+    prices = pd.DataFrame({"ts": [dup, dup, dup + pd.Timedelta(hours=1)], "eur_per_mwh": [100.0, 200.0, 300.0]})
+    with pytest.raises(ValueError) as exc:
+        kpis.energy_cost_eur(sched, prices)
+    assert str(dup) in str(exc.value)
+    assert str(dup + pd.Timedelta(hours=1)) not in str(exc.value)  # unique timestamps are not named
+
+
+def test_energy_cost_lists_each_duplicated_timestamp_once():
+    t1, t2 = T0.floor("h"), T0.floor("h") + pd.Timedelta(hours=1)
+    sched = _sched([("a", 0, 10.0)])
+    prices = pd.DataFrame({"ts": [t1, t1, t2, t2], "eur_per_mwh": [1.0, 2.0, 3.0, 4.0]})
+    with pytest.raises(ValueError) as exc:
+        kpis.energy_cost_eur(sched, prices)
+    msg = str(exc.value)
+    assert msg.count(str(t1)) == 1 and msg.count(str(t2)) == 1

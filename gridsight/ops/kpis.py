@@ -47,8 +47,13 @@ def requests_fully_met_share(sessions: pd.DataFrame) -> float:
 def energy_cost_eur(schedule: pd.DataFrame, prices: pd.DataFrame, step_h: float = SCHEDULE_STEP_H) -> float:
     """Energy cost of the schedule: each row's energy priced at the price of its hour.
 
-    `prices.eur_per_mwh` is converted to EUR/kWh. Raises ValueError if a schedule hour has no price.
+    `prices.eur_per_mwh` is converted to EUR/kWh. Raises ValueError if a schedule hour has no price,
+    or if `prices.ts` contains duplicate timestamps (the error names them).
     """
+    dup_ts = prices.loc[prices["ts"].duplicated(keep=False), "ts"].drop_duplicates()
+    if not dup_ts.empty:
+        names = ", ".join(str(t) for t in dup_ts)
+        raise ValueError(f"energy_cost_eur: duplicate price timestamps: {names}")
     hour = schedule["ts"].dt.floor("h")
     price = prices.set_index("ts")["eur_per_mwh"]
     if not hour.isin(price.index).all():
