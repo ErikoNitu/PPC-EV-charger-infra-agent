@@ -237,6 +237,13 @@ sources:
     output: stations.parquet (source column value openstreetmap)
     retrieval_date: "2026-11-07"   # local run, Bucharest bbox, OpenChargeMap skipped (no key)
     row_count: 118
-    sha256: 434f5e23311572fcf8905128006b82aa4a0b5943c548e7984dc858f9538d22ae
+    sha256: b771cf0aca24a05744f1cc5104a1df75d5482dda841b163fdb4bea06603c2509   # GRI-56: rebuilt from the cached response, adds power_source
     status: verified-full-source
-    notes: OSM power tags are often missing, so max_power_kw is frequently the parser default.
+    notes: |
+      OSM power tags are often missing (84 of 118 Bucharest chargers state no power). GRI-56: an unknown power is
+      no longer written as 0 kW. The extra column power_source (outside the contract) records how max_power_kw
+      was obtained: tagged (socket:*:output or charging_station:output; 35 rows), imputed-socket (socket:<type>
+      tags only, highest typical power of the types present; 6 rows) or default-per-connector (nothing usable; 77
+      rows). The typical power per socket type (type2 22, type2_combo/chademo/type1_combo 50, tesla 120 kW) and
+      the 11 kW default are team ASSUMPTIONS, not sourced figures (TYPICAL_SOCKET_KW, DEFAULT_CONNECTOR_KW in
+      the fetcher). max_power_kw stays one value per station (per-connector power); the planner sums it per cell.
