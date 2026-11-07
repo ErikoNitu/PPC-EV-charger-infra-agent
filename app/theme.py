@@ -38,27 +38,27 @@ h1, h2, h3 {{ color: {INK}; letter-spacing: -0.01em; }}
 .mono, .gs-mono {{ font-family: 'IBM Plex Mono', ui-monospace, monospace; }}
 
 /* top bar: full-bleed navy band without changing the layout width */
-.st-key-topbar {{ background: {NAVY}; box-shadow: 0 0 0 100vmax {NAVY}; clip-path: inset(-100vmax -100vmax 0 -100vmax);
-  padding: 6px 0; margin-bottom: 20px; }}
+.st-key-topbar {{ background: {NAVY}; box-shadow: 0 0 0 100vmax {NAVY}; clip-path: inset(-100vmax -100vmax -14px -100vmax);
+  padding: 12px 0; margin-bottom: 20px; }}
 .st-key-topbar [data-testid="stHorizontalBlock"] {{ align-items: center; }}
 .gs-brand {{ color: #fff; font-weight: 700; font-size: 1.15rem; display: flex; gap: 8px; align-items: center; white-space: nowrap; }}
-.gs-chips {{ display: flex; gap: 8px; justify-content: flex-end; align-items: center; }}
-.gs-chip {{ border: 1px solid #3a4a57; color: #e5e7eb; border-radius: 6px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; }}
+.gs-chips {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+.gs-chip {{ border: 1px solid #3a4a57; color: #e5e7eb; border-radius: 6px; padding: 4px 10px; font-size: .85rem; max-width: 100%; }}
 .gs-chip.warn {{ background: #4a3a12; border-color: #7a5d16; color: #fde68a; font-size: .76rem; }}
 /* radio groups restyled: nav = tabs on navy, inv_method / ops_ctrl = segmented control */
 .st-key-nav [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]),
 .st-key-inv_method [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]),
 .st-key-ops_ctrl [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]) {{ display: none; }}
-.st-key-nav [role="radiogroup"] {{ gap: 4px; flex-wrap: nowrap; }}
+.st-key-nav [role="radiogroup"] {{ gap: 4px; flex-wrap: wrap; justify-content: center; }}
 .st-key-nav [data-testid="stRadioOption"] {{ padding: 6px 14px; border-radius: 6px; cursor: pointer; }}
 .st-key-nav [data-testid="stRadioOption"] p {{ color: #cbd5e1; font-weight: 500; white-space: nowrap; }}
 .st-key-nav [data-testid="stRadioOption"][data-selected="true"] {{ background: #2b3b49; }}
 .st-key-nav [data-testid="stRadioOption"][data-selected="true"] p {{ color: #fff; }}
 .st-key-inv_method [role="radiogroup"], .st-key-ops_ctrl [role="radiogroup"] {{ background: #e7e9e4; border-radius: 8px;
-  padding: 3px; gap: 2px; flex-wrap: nowrap; width: fit-content; margin-left: auto; }}
+  padding: 3px; gap: 2px; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-left: auto; }}
 .st-key-inv_method [data-testid="stRadioOption"], .st-key-ops_ctrl [data-testid="stRadioOption"] {{ padding: 5px 12px;
   border-radius: 6px; cursor: pointer; }}
-.st-key-inv_method [data-testid="stRadioOption"] p, .st-key-ops_ctrl [data-testid="stRadioOption"] p {{ white-space: nowrap;
+.st-key-inv_method [data-testid="stRadioOption"] p, .st-key-ops_ctrl [data-testid="stRadioOption"] p {{ white-space: normal;
   font-size: .88rem; color: {MUTED}; }}
 .st-key-inv_method [data-testid="stRadioOption"][data-selected="true"],
 .st-key-ops_ctrl [data-testid="stRadioOption"][data-selected="true"] {{ background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }}
@@ -80,7 +80,7 @@ div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ ma
 .gs-kpi .v {{ font-family: 'IBM Plex Mono', monospace; font-size: 1.55rem; font-weight: 600; color: {INK}; }}
 .gs-kpi .v.good {{ color: {TEAL}; }} .gs-kpi .v.bad {{ color: {RED}; }}
 .gs-kpi .s {{ color: {MUTED}; font-size: .8rem; }}
-.gs-pill {{ display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: .74rem; font-weight: 600; white-space: nowrap; }}
+.gs-pill {{ display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: .74rem; font-weight: 600; max-width: 100%; }}
 .gs-pill.ok {{ background: #dcf5ec; color: #11634f; }} .gs-pill.warn {{ background: #fdf0d5; color: #8a5a00; }}
 .gs-pill.bad {{ background: #fde3dc; color: #a2350d; }} .gs-pill.info {{ background: #e3ecfb; color: #2b55a8; }}
 .gs-pill.muted {{ background: #eef0ec; color: {MUTED}; }}
@@ -88,7 +88,7 @@ div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ ma
 .gs-bar .track {{ grid-column: 1 / 3; height: 6px; background: #eef0ec; border-radius: 3px; overflow: hidden; }}
 .gs-bar .fill {{ height: 100%; border-radius: 3px; }}
 .gs-bar .val {{ font-family: 'IBM Plex Mono', monospace; }}
-.gs-facts {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 10px; }}
+.gs-facts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px 16px; margin-top: 10px; }}
 .gs-facts .k {{ color: {MUTED}; font-size: .75rem; }} .gs-facts .v {{ font-weight: 600; font-size: .92rem; }}
 .gs-table {{ width: 100%; border-collapse: collapse; font-size: .86rem; }}
 .gs-table th {{ text-align: left; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: {MUTED};
@@ -97,12 +97,13 @@ div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ ma
 .gs-table tr.hl td {{ background: #eef7f4; }}
 .gs-table td.num {{ font-family: 'IBM Plex Mono', monospace; }}
 .gs-stack {{ display: flex; height: 8px; width: 130px; border-radius: 3px; overflow: hidden; background: #eef0ec; }}
-.gs-hbar {{ display: grid; grid-template-columns: 9.5em 1fr 3.6em; align-items: center; gap: 8px; font-size: .84rem; margin: 5px 0; }}
+.gs-hbar {{ display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(2rem, 1fr) minmax(3rem, auto); align-items: center; gap: 8px; font-size: .84rem; margin: 5px 0; }}
 .gs-hbar .t {{ height: 9px; position: relative; }}
 .gs-hbar .f {{ position: absolute; top: 0; height: 9px; border-radius: 2px; }}
 .gs-hbar .n {{ font-family: 'IBM Plex Mono', monospace; text-align: right; }}
 .gs-banner {{ border-radius: 8px; padding: 10px 14px; margin: 4px 0 14px; font-size: .92rem; }}
 .gs-banner.ok {{ background: #e3f3ee; border: 1px solid #b9e2d5; }} .gs-banner.warn {{ background: #fdf3e1; border: 1px solid #f1d49a; }}
+.gs-banner.bad {{ background: #fde3dc; border: 1px solid #eeb5a6; }}
 .gs-alert {{ border-radius: 8px; padding: 9px 12px; margin-bottom: 8px; font-size: .86rem; }}
 .gs-alert.critical {{ background: #fde8e2; }} .gs-alert.warning {{ background: #fdf3e1; }} .gs-alert.info {{ background: #e8effc; }}
 .gs-alert b.lvl {{ font-size: .68rem; letter-spacing: .06em; margin-right: 6px; }}
@@ -123,6 +124,57 @@ div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ ma
   font-size: .82rem; display: inline-block; }}
 [data-testid="stMetric"] {{ background: #fff; border: 1px solid {LINE}; border-radius: 10px; padding: 10px 14px; }}
 [data-testid="stMetricValue"] {{ font-family: 'IBM Plex Mono', monospace; }}
+
+/* Let the content reflow; wide data tables scroll inside their own card. */
+[data-testid="stColumn"], [data-testid="stVerticalBlock"], [data-testid="stElementContainer"] {{ min-width: 0; }}
+[data-testid="stMarkdownContainer"] {{ overflow-wrap: anywhere; }}
+.gs-table-scroll {{ width: 100%; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }}
+.gs-table-scroll:focus-visible {{ outline: 2px solid {TEAL}; outline-offset: 2px; }}
+.gs-table {{ min-width: 100%; }}
+.gs-table td.num {{ white-space: nowrap; }}
+.gs-stack {{ flex-shrink: 0; }}
+.gs-code {{ max-width: 100%; overflow-wrap: anywhere; white-space: normal; }}
+.gs-kpi-grid, .gs-stage-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 12px; }}
+.gs-kpi, .gs-step {{ min-width: 0; box-sizing: border-box; }}
+.gs-kpi .v {{ font-size: clamp(1.15rem, 1.5vw, 1.55rem); overflow-wrap: anywhere; }}
+.gs-step .h, .gs-why .w {{ flex-wrap: wrap; gap: 4px 8px; }}
+button {{ min-height: 2.5rem; }}
+.st-key-nav [data-testid="stRadioOption"]:has(input:checked) {{ background: #2b3b49; }}
+.st-key-nav [data-testid="stRadioOption"]:has(input:focus-visible) {{ outline: 2px solid {MINT}; }}
+
+@media (max-width: 1200px) {{
+  :is(.st-key-map_layout, .st-key-map_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+  :is(.st-key-map_layout, .st-key-map_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {{
+    order: -1; flex: 1 1 100%; width: 100%; }}
+  :is(.st-key-map_layout, .st-key-map_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:not(:nth-child(2)) {{
+    flex: 1 1 18rem; width: auto; }}
+  :is(.st-key-log_top, .st-key-log_top > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"],
+  :is(.st-key-log_bottom, .st-key-log_bottom > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+  :is(.st-key-log_top, .st-key-log_top > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  :is(.st-key-log_bottom, .st-key-log_bottom > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ flex: 1 1 25rem; width: auto; }}
+}}
+@media (max-width: 1000px) {{
+  :is(.st-key-investment_layout, .st-key-investment_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"],
+  :is(.st-key-operations_layout, .st-key-operations_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+  :is(.st-key-investment_layout, .st-key-investment_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  :is(.st-key-operations_layout, .st-key-operations_layout > [data-testid="stLayoutWrapper"]) > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ flex: 1 1 100%; width: 100%; }}
+}}
+@media (max-width: 640px) {{
+  [data-testid="stMainBlockContainer"], .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
+  div[class*="st-key-card"] {{ padding: 12px; }}
+  .st-key-topbar {{ padding-top: 12px; }}
+  .st-key-topbar [data-testid="stHorizontalBlock"] {{ gap: .5rem; }}
+  [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ flex: 1 1 100% !important; width: 100% !important; }}
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {{ flex: 1 1 45% !important; width: auto !important; }}
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {{ order: 3; }}
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {{ flex: 1 1 40% !important; width: auto !important; }}
+  .st-key-nav [role="radiogroup"] {{ justify-content: flex-start; }}
+  .st-key-nav [data-testid="stRadioOption"] {{ padding: 6px 10px; }}
+  .st-key-inv_method [role="radiogroup"], .st-key-ops_ctrl [role="radiogroup"] {{ margin-left: 0; }}
+  .gs-kpi-grid, .gs-stage-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }}
+  .gs-table th, .gs-table td {{ padding: 8px; }}
+}}
 </style>
 """
 
@@ -156,10 +208,7 @@ def kpi(label_: str, value: str, sub: str = "", tone: str = "") -> str:
 
 
 def kpi_row(items: list[tuple]) -> None:
-    cols = st.columns(len(items))
-    for c, it in zip(cols, items):
-        with c:
-            md(kpi(*it))
+    md('<div class="gs-kpi-grid">' + "".join(kpi(*it) for it in items) + "</div>")
 
 
 def bar(label_: str, value: float, color: str, right: str | None = None, vmax: float = 1.0) -> str:
@@ -199,7 +248,8 @@ def table(headers: list[str], rows: list[list[str]], highlight: set[int] | None 
         f'<tr class="{"hl" if i in highlight else ""}">' +
         "".join(f'<td class="{"num" if j in num_cols else ""}">{c}</td>' for j, c in enumerate(r)) + "</tr>"
         for i, r in enumerate(rows))
-    return f'<table class="gs-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+    return (f'<div class="gs-table-scroll" tabindex="0" role="region" aria-label="Data table">'
+            f'<table class="gs-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>')
 
 
 def eur(v: float) -> str:

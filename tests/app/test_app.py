@@ -326,3 +326,238 @@ def test_app_shows_neighbourhood_name_with_h3_secondary(sa, tmp_path, monkeypatc
     assert not at.exception
     labels = [o for s in at.selectbox for o in s.options]
     assert any("Titan, Sector 3" in o for o in labels)
+
+
+def test_open_investment_button_navigates(sa):
+    at = _run()
+    at.button(key="open_invest").click().run()
+    assert not at.exception
+    assert at.radio(key="nav").value == "Investment"
+
+
+def test_output_directory_also_selects_its_site_assessment(sa, tmp_path, monkeypatch):
+    df, _ = sa
+    out = tmp_path / "custom"
+    out.mkdir()
+    df.to_parquet(out / "site_assessment.parquet", index=False)
+    monkeypatch.delenv("GRIDSIGHT_SITE_ASSESSMENT")
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    assert data.site_assessment_path() == out / "site_assessment.parquet"
+    assert not _run().error
+
+
+def test_add_to_plan_creates_directory_and_is_visible_in_investment(sa):
+    at = _run()
+    at.button(key="add_plan").click().run()
+    assert not at.exception
+    at = _page(at, "Investment")
+    assert "Added from map" in _html(at)
+    assert C1 in _html(at)
+    assert at.button(key=f"remove_plan_{C1}")
+    at.button(key=f"remove_plan_{C1}").click().run()
+    assert not at.exception
+    assert not any(b.key == f"remove_plan_{C1}" for b in at.button)
+
+
+def test_send_to_review_appears_in_queue_without_pipeline_log(sa):
+    at = _run()
+    at.button(key="send_review").click().run()
+    assert not at.exception
+    at = _page(at, "Agent log")
+    assert C1 in _html(at) and "1 open" in _html(at)
+    accept = next(b for b in at.button if b.label == "Accept decision")
+    accept.click().run()
+    assert not at.exception
+    assert "0 open" in _html(at) and "Resolved: accepted" in _html(at)
+    assert "1 of 1 decisions wait" not in _html(at)
+
+
+def test_ac_tariff_control_changes_ac_financials(sa):
+    at = _page(_run(), "Investment")
+    before = _html(at)
+    at.number_input(key="tariff_AC22").set_value(0.0).run()
+    assert not at.exception
+    assert _html(at) != before
+    assert "never" in _html(at)
+
+
+def test_old_review_approval_does_not_resolve_next_run(tmp_path):
+    out = tmp_path / "run"
+    out.mkdir()
+    (out / "run_meta.json").write_text(json.dumps({"started": "2025-06-12T00:00:00Z"}))
+    data.record_action("review:d0000", "accepted", out)
+    assert len(data.load_actions(out)) == 1
+    (out / "run_meta.json").write_text(json.dumps({"started": "2025-06-12T01:00:00Z"}))
+    assert data.load_actions(out) == []
+    assert len(json.loads((out / "human_actions.json").read_text())) == 1
+
+
+def test_empty_optional_map_layers_do_not_crash(sa, tmp_path, monkeypatch):
+    out = tmp_path / "layers"
+    out.mkdir()
+    pd.DataFrame(columns=["h3_id", "label_kwh"]).to_parquet(out / "cells.parquet")
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    assert not _run().exception
+
+
+def test_operations_reports_persistent_overload(sa, tmp_path, monkeypatch):
+    out = tmp_path / "overload"
+    out.mkdir()
+    _ops_outputs(out)
+    ts = pd.read_csv(out / "ops_timeseries.csv")
+    ts["loading_lp_pct"] = 120.0
+    ts["loading_uncontrolled_pct"] = 130.0
+    ts.to_csv(out / "ops_timeseries.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert "No overload" not in _html(at)
+    assert "Overload remains" in _html(at)
+
+
+def test_zero_capex_and_page_navigation_keep_investment_edits(sa):
+    at = _page(_run(), "Investment")
+    at.number_input(key="capex_AC22").set_value(0.0).run()
+    assert not at.exception and not at.error
+    at.slider(key="budget").set_value(15000).run()
+    _page(at, "Map")
+    _page(at, "Investment")
+    assert at.number_input(key="capex_AC22").value == 0.0
+    assert at.slider(key="budget").value == 15000
+
+
+def test_investment_download_matches_current_controls(sa, monkeypatch):
+    from streamlit.delta_generator import DeltaGenerator
+
+    downloads = {}
+    original = DeltaGenerator.download_button
+
+    def capture(self, label, data, *args, **kwargs):
+        downloads[kwargs.get("key")] = data
+        return original(self, label, data, *args, **kwargs)
+
+    monkeypatch.setattr(DeltaGenerator, "download_button", capture)
+    at = _page(_run(), "Investment")
+    original_report = downloads["dl_report"]
+    at.radio(key="inv_method").set_value("Greedy top-N").run()
+    at.slider(key="budget").set_value(15000).run()
+    at.number_input(key="capex_AC22").set_value(1000.0).run()
+    at.number_input(key="horizon").set_value(7).run()
+    assert not at.exception and not at.error
+    report = downloads["dl_report"]
+    assert report != original_report and "Greedy top-N" in report and "EUR 15,000" in report
+    assert '"horizon_years": 7' in report and '"capex_eur": 1000.0' in report
+    for feature in json.loads(downloads["dl_geojson"])["features"]:
+        assert feature["properties"]["h3_id"] in report
+
+
+def test_controller_switch_changes_timeline_and_exports(sa, tmp_path, monkeypatch):
+    from streamlit.delta_generator import DeltaGenerator
+
+    from app import charts
+
+    out = tmp_path / "switch"
+    out.mkdir()
+    _ops_outputs(out)
+    unc = pd.read_csv(out / "schedule.csv")
+    unc["ts"] = pd.to_datetime(unc.ts, utc=True) - pd.Timedelta(hours=1)
+    unc["binding_constraint"] = "none"
+    unc.to_csv(out / "schedule_uncontrolled.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    downloads, timelines = {}, []
+    download = DeltaGenerator.download_button
+    gantt = charts.gantt
+
+    def capture(self, label, data, *args, **kwargs):
+        downloads[kwargs.get("key")] = data
+        return download(self, label, data, *args, **kwargs)
+
+    def timeline(sessions, schedule, charger_kw, day, controller):
+        timelines.append((schedule.copy(), controller))
+        return gantt(sessions, schedule, charger_kw, day, controller)
+
+    monkeypatch.setattr(DeltaGenerator, "download_button", capture)
+    monkeypatch.setattr(charts, "gantt", timeline)
+    at = _page(_run(), "Operations")
+    lp_csv = downloads["dl_csv"]
+    at.radio(key="ops_ctrl").set_value("Uncontrolled").run()
+    assert not at.exception and not at.error
+    assert downloads["dl_csv"] != lp_csv
+    assert downloads["dl_csv"] == unc.to_csv(index=False)
+    assert timelines[-1][1] == "uncontrolled"
+    pd.testing.assert_frame_equal(timelines[-1][0], unc)
+    assert "Charging moved to cheaper steps" not in _html(at)
+
+
+def test_run_button_regenerates_consistent_custom_outputs(sa, tmp_path, monkeypatch):
+    from app import demo_outputs
+
+    monkeypatch.chdir(tmp_path)  # no real-data marker in this demo
+    original = demo_outputs.write_all
+    monkeypatch.setattr(demo_outputs, "write_all", lambda path, **kw: original(path, n_cells=2, **kw))
+    at = _run()
+    at.button(key="run_agent").click().run()
+    assert not at.exception and not at.error
+    assert any("Run finished" in msg.value for msg in at.success)
+    sa = data.load_site_assessment()
+    cells = data.read_table("cells.parquet")
+    zones = data.read_table("grid_zones.csv")
+    assert set(sa.h3_id) == set(cells.h3_id) == set(zones.h3_id)
+    assert len(sa) == 6
+    for page in ("Investment", "Operations", "Agent log"):
+        _page(at, page)
+        assert not at.error
+
+
+def test_run_button_failure_keeps_navigation_usable(sa, monkeypatch, tmp_path):
+    from app import demo_outputs
+
+    monkeypatch.chdir(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("deliberate test failure")
+
+    monkeypatch.setattr(demo_outputs, "write_all", fail)
+    at = _run()
+    at.button(key="run_agent").click().run()
+    assert not at.exception
+    assert any("Agent run failed: deliberate test failure" in e.value for e in at.error)
+    _page(at, "Investment")
+    assert not at.error
+
+
+def test_override_requires_reason_and_review_can_be_reopened(sa):
+    at = _run()
+    at.button(key="send_review").click().run()
+    _page(at, "Agent log")
+    did = f"manual:{C1}:AC22"
+    at.button(key=f"rej_{did}").click().run()
+    assert any("Enter a reason" in e.value for e in at.error)
+    assert "1 open" in _html(at)
+    at.text_input(key=f"override_reason_{did}").set_value("Check the transformer rating").run()
+    at.button(key=f"rej_{did}").click().run()
+    assert not at.exception and "Resolved: overridden" in _html(at) and "0 open" in _html(at)
+    assert data.load_actions()[-1]["details"]["reason"] == "Check the transformer rating"
+    _page(at, "Map")
+    at.button(key="send_review").click().run()
+    _page(at, "Agent log")
+    assert "1 open" in _html(at) and "Resolved: overridden" not in _html(at)
+
+
+def test_damaged_optional_output_keeps_navigation_and_run_button(sa, tmp_path, monkeypatch):
+    out = tmp_path / "damaged"
+    out.mkdir()
+    (out / "cells.parquet").write_text("not parquet")
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _run()
+    assert not at.exception
+    assert any("Could not load" in w.value for w in at.warning)
+    assert at.button(key="run_agent")
+    _page(at, "Investment")
+    assert not at.error
+
+
+def test_missing_queue_is_reported_instead_of_claiming_no_pending_reviews(sa, log_dir):
+    (log_dir / "review_queue.json").unlink()
+    at = _page(_run(), "Agent log")
+    assert any("review_queue.json" in info.value for info in at.info)
+    assert "No decision needs a person" not in _html(at)

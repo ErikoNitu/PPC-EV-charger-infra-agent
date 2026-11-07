@@ -32,7 +32,11 @@ def _windows(sched: pd.DataFrame, constraint: str) -> list[tuple[pd.Timestamp, p
     return out
 
 
-def _why(sched: pd.DataFrame, ts: pd.DataFrame, meta: dict) -> str:
+def _why(sched: pd.DataFrame, ts: pd.DataFrame, meta: dict, controller: str = "lp") -> str:
+    if controller == "uncontrolled":
+        return ('<div class="gs-why"><div class="d">Uncontrolled charging starts when each vehicle connects, '
+                'at its charger limit until its energy is delivered or it departs. It ignores prices and '
+                'transformer headroom.</div></div>')
     cards = []
     tags = {"transformer": ("BINDING", "bad", "Limited by transformer headroom"),
             "price": ("DEFERRED", "info", "Charging moved to cheaper steps"),
@@ -83,6 +87,7 @@ def _fallback(ctx: Ctx) -> None:
         st.dataframe(sched, hide_index=True, width="stretch")
         bc = sched.binding_constraint.value_counts().rename_axis("binding_constraint").reset_index(name="steps")
         st.dataframe(bc, hide_index=True, width="stretch")
+        _export(sched)
     try:
         grid = data.load_grid_check(ctx.out)
     except Exception as exc:  # noqa: BLE001
@@ -109,7 +114,6 @@ def render(ctx: Ctx) -> None:
         return
     kp = kp.set_index("controller")
     sessions = data.read_table("ops_sessions.csv", ctx.out, ts_cols=("connect_ts", "disconnect_ts"))
-    sched = data.load_schedule(ctx.out)
     tl = ctx.tid.get(meta["transformer_id"], meta["transformer_id"])
 
     h1, h2 = st.columns([3, 1.3])
@@ -123,16 +127,28 @@ def render(ctx: Ctx) -> None:
            "".join(f'<span class="gs-pill muted" style="font-weight:500">{esc(c)}</span>' for c in chips) + "</div>")
     with h2:
         ctrl = CTRL[st.radio("Controller", list(CTRL), horizontal=True, key="ops_ctrl", label_visibility="collapsed")]
+    schedule_name = "schedule.csv" if ctrl == "lp" else "schedule_uncontrolled.csv"
+    sched = None
+    try:
+        sched = data.load_schedule(ctx.out, schedule_name)
+    except FileNotFoundError:
+        st.info(f"{schedule_name} is missing. Run the agent to generate this controller's timeline and export.")
 
     alerts = data.read_json("alerts.json", ctx.out, []) or []
     avoided = [a["message"] for a in alerts if a["message"].startswith("transformer_overload_avoided")]
     unc_peak, lp_peak = ts.loading_uncontrolled_pct.max(), ts.loading_lp_pct.max()
-    if avoided:
+    if lp_peak > 100:
+        md(f'<div class="gs-banner bad"><b>Overload remains on {esc(tl)}.</b> '
+           f'The LP schedule peaks at {lp_peak:.0f}% of rating; uncontrolled peaks at {unc_peak:.0f}%. '
+           'Review transformer capacity and base load.</div>')
+    elif unc_peak > 100:
+        md(f'<div class="gs-banner ok"><b>Overload avoided on {esc(tl)}.</b> '
+           f'Uncontrolled charging peaks at {unc_peak:.0f}% of rating; the LP peaks at {lp_peak:.0f}%.</div>')
+    elif avoided:
         md(f'<div class="gs-banner ok">⚠ <b>Overload avoided on {esc(tl)}</b> &nbsp; {esc(avoided[0].split(": ", 1)[1])}</div>')
     else:
         md(f'<div class="gs-banner ok"><b>No overload on {esc(tl)} today.</b> &nbsp;Uncontrolled charging peaks at '
-           f'{unc_peak:.0f}% and the LP schedule at {lp_peak:.0f}% of the transformer rating, so the grid cap never '
-           "binds; the LP saves cost by moving energy to cheaper hours.</div>")
+           f'{unc_peak:.0f}% and the LP schedule at {lp_peak:.0f}% of the transformer rating.</div>')
 
     k, o = kp.loc[KPI_ROW[ctrl]], kp.loc[KPI_ROW["lp" if ctrl == "uncontrolled" else "uncontrolled"]]
     n = len(sessions) if sessions is not None else 0
@@ -140,7 +156,8 @@ def render(ctx: Ctx) -> None:
     pv_kwh = float(ts.pv_kw.sum() * 0.25)
     kpi_row([
         ("Energy delivered", f"{k.energy_delivered_kwh / 1000:.2f} MWh", f"of {req / 1000:.2f} requested"),
-        ("Requests fully met", f"{k.requests_fully_met_share:.0%}", f"{round(k.requests_fully_met_share * n)} of {n} sessions"),
+        ("Requests fully met", f"{k.requests_fully_met_share:.0%}" if pd.notna(k.requests_fully_met_share) else "n/a",
+         f"{round(k.requests_fully_met_share * n)} of {n} sessions" if pd.notna(k.requests_fully_met_share) else "No sessions"),
         ("Energy cost", f"€{k.energy_cost_eur:.2f}", f"{k.energy_cost_eur - o.energy_cost_eur:+.2f} vs {'uncontrolled' if ctrl == 'lp' else 'LP'}",
          "good" if k.energy_cost_eur <= o.energy_cost_eur else ""),
         ("Peak hub demand", f"{k.peak_demand_kw:.0f} kW", f"min hub cap {ts.cap_kw.min():.0f} kW"),
@@ -152,7 +169,8 @@ def render(ctx: Ctx) -> None:
          "good" if k.voltage_violation_hours == 0 else "bad"),
     ])
     st.write("")
-    left, right = st.columns([2.6, 1.1], gap="medium")
+    with st.container(key="operations_layout"):
+        left, right = st.columns([2.6, 1.1], gap="medium")
     with left:
         with st.container(key="card_power"):
             md("<b>Hub power, kW</b> <span class='gs-sub'>UTC</span>")
@@ -162,15 +180,17 @@ def render(ctx: Ctx) -> None:
             md('<span class="gs-sub">Day-ahead price, OPCOM PZU: <span style="color:#c9d8f3">■</span> under 80 '
                '<span style="color:#86a8e6">■</span> 80 to 140 <span style="color:#2f5fc4">■</span> over 140 €/MWh</span>')
             st.altair_chart(charts.price_strip(ts), width="stretch", height=70, theme=None)
-        if sessions is not None and len(sessions):
+        if sched is not None and sessions is not None and len(sessions):
             with st.container(key="card_gantt"):
                 md("<b>Per-charger schedule · replayed Palo Alto sessions</b> "
                    '<span class="gs-sub">grey = plugged in, red outline = not full at departure</span>')
-                st.altair_chart(charts.gantt(sessions, sched, float(meta["charger_kw"]), (ts.ts.min(), ts.ts.max())),
+                st.altair_chart(charts.gantt(sessions, sched, float(meta["charger_kw"]),
+                                            (ts.ts.min(), ts.ts.max() + pd.Timedelta(minutes=15)), ctrl),
                                 width="stretch", theme=None)
     with right:
         with st.container(key="card_whyschedule"):
-            md("<b>Why this schedule</b>" + _why(sched, ts, meta))
+            if sched is not None:
+                md("<b>Why this schedule</b>" + _why(sched, ts, meta, ctrl))
         fc = data.read_table("forecast.csv", ctx.out)
         if fc is not None:
             f = fc[fc.entity_id == meta["hub_id"]]
@@ -187,13 +207,18 @@ def render(ctx: Ctx) -> None:
                        f'<div class="gs-sub" style="margin-top:8px">Model {esc(f.model_version.iloc[0])}. The P90 is the '
                        "reserve the LP keeps for arrivals it cannot see yet."
                        + (f" Replayed sessions actually needed {actual:.0f} kWh." if actual is not None else "") + "</div>")
-        with st.container(key="card_export"):
-            md("<b>Export schedule</b><div class='gs-sub' style='margin:4px 0 8px'>15-minute power limits per charger, "
-               "ready for a charge-point management system. Not sent to hardware.</div>")
-            c1, c2 = st.columns(2)
-            c1.download_button("Download CSV", (ctx.out / "schedule.csv").read_text(), "schedule.csv", "text/csv",
-                               type="primary", key="dl_csv")
-            prof = {c: [{"ts": t.isoformat(), "power_kw": round(p, 3)} for t, p in zip(g.ts, g.power_kw)]
-                    for c, g in sched.groupby("charger_id")}
-            c2.download_button("JSON profile", json.dumps(prof, indent=1), "schedule_profile.json", "application/json",
-                               key="dl_json")
+        if sched is not None:
+            _export(sched, schedule_name)
+
+
+def _export(sched: pd.DataFrame, filename: str = "schedule.csv") -> None:
+    with st.container(key="card_export"):
+        md("<b>Export schedule</b><div class='gs-sub' style='margin:4px 0 8px'>Power limits per charger, "
+           "ready for a charge-point management system. Not sent to hardware.</div>")
+        c1, c2 = st.columns(2)
+        c1.download_button("Download CSV", sched.to_csv(index=False), filename, "text/csv",
+                           type="primary", key="dl_csv")
+        prof = {c: [{"ts": t.isoformat(), "power_kw": round(p, 3)} for t, p in zip(g.ts, g.power_kw)]
+                for c, g in sched.groupby("charger_id")}
+        c2.download_button("JSON profile", json.dumps(prof, indent=1), "schedule_profile.json", "application/json",
+                           key="dl_json")

@@ -88,9 +88,10 @@ def price_strip(ts: pd.DataFrame) -> alt.Chart:
 
 
 def gantt(sessions: pd.DataFrame, schedule: pd.DataFrame, charger_kw: float,
-          day: tuple[pd.Timestamp, pd.Timestamp] | None = None) -> alt.Chart:
+          day: tuple[pd.Timestamp, pd.Timestamp] | None = None, controller: str = "lp") -> alt.Chart:
     """Per-charger timeline: plugged-in windows, LP power (full or throttled), sessions not full at departure."""
     s = _utc(sessions, "connect_ts", "disconnect_ts")
+    delivered = f"kwh_{controller}"
     schedule = _utc(schedule, "ts")
     s["charger"] = s.station_id.map(charger_label)
     dom = None
@@ -105,7 +106,7 @@ def gantt(sessions: pd.DataFrame, schedule: pd.DataFrame, charger_kw: float,
         tooltip=[alt.Tooltip("connect_ts:T", format="%H:%M", title="plugged in"),
                  alt.Tooltip("disconnect_ts:T", format="%H:%M", title="leaves"),
                  alt.Tooltip("kwh_requested:Q", format=".1f", title="kWh needed"),
-                 alt.Tooltip("kwh_lp:Q", format=".1f", title="kWh delivered (LP)")])
+                 alt.Tooltip(f"{delivered}:Q", format=".1f", title=f"kWh delivered ({controller})")])
     p = schedule[schedule.power_kw > 1e-6].copy()
     p["charger"] = p.charger_id.map(charger_label)
     p["end"] = p.ts + pd.Timedelta(minutes=15)
@@ -115,7 +116,7 @@ def gantt(sessions: pd.DataFrame, schedule: pd.DataFrame, charger_kw: float,
         color=alt.Color("mode:N", legend=alt.Legend(orient="right", title=None),
                         scale=alt.Scale(domain=["Full power", "Throttled"], range=[TEAL, "#7cc4b5"])),
         tooltip=[alt.Tooltip("ts:T", format="%H:%M"), alt.Tooltip("power_kw:Q", format=".2f"), "binding_constraint:N"])
-    short = s[s.kwh_lp < s.kwh_requested - 0.01]
+    short = s[s[delivered] < s.kwh_requested - 0.01]
     layers = plugged + power
     if len(short):
         layers += alt.Chart(short).mark_bar(height=16, fillOpacity=0, stroke=RED, strokeWidth=1.5).encode(

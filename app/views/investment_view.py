@@ -29,8 +29,13 @@ def _assumptions(cfg: dict, opcom_mean: float | None) -> dict:
             fin["charger_types"][t]["capex_eur"] = st.number_input(
                 f"Capex, {t} (€/charger)", min_value=0.0, step=500.0, key=f"capex_{t}", format="%.0f",
                 value=float(fin["charger_types"][t]["capex_eur"]))
-        fin["tariff_eur_per_kwh"] = st.number_input("Charging tariff (€/kWh)", min_value=0.0, step=0.01,
+        fin["tariff_eur_per_kwh"] = st.number_input("Default charging tariff (€/kWh)", min_value=0.0, step=0.01,
                                                     value=float(fin["tariff_eur_per_kwh"]), key="tariff")
+        for t, charger in fin["charger_types"].items():
+            if "tariff_eur_per_kwh" in charger:
+                charger["tariff_eur_per_kwh"] = st.number_input(
+                    f"Charging tariff, {t} (€/kWh)", min_value=0.0, step=0.01, key=f"tariff_{t}",
+                    value=float(charger["tariff_eur_per_kwh"]), help="Overrides the default tariff for this charger type.")
         help_ = f"OPCOM day-ahead mean on the run day: {opcom_mean:.0f} €/MWh (wholesale only)" if opcom_mean else None
         fin["energy_cost_eur_per_kwh"] = st.number_input(
             "Energy cost incl. network (€/kWh)", min_value=0.0, step=0.01, key="ecost", help=help_,
@@ -100,7 +105,8 @@ def render(ctx: Ctx) -> None:
         n_sites = c2.selectbox("Max sites", list(range(1, 11)), index=sites_default - 1, key="max_sites")
         chosen = c3.multiselect("Charger", types, default=types, key="inv_types")
 
-    main_col, side = st.columns([3, 1.25], gap="medium")
+    with st.container(key="investment_layout"):
+        main_col, side = st.columns([3, 1.25], gap="medium")
     ts = data.read_table("ops_timeseries.csv", ctx.out)
     opcom = float(ts.price_eur_mwh.mean()) if ts is not None and "price_eur_mwh" in ts else None
     with side:
@@ -109,8 +115,22 @@ def render(ctx: Ctx) -> None:
     sa = rescore_financials(ctx.sa, fin)
     pool = sa[sa.charger_type.isin(chosen)] if chosen else sa.iloc[0:0]
     tof = dict(zip(ctx.zones.h3_id, ctx.zones.transformer_id)) if ctx.zones is not None else None
-    ilp = ilp_select(pool, float(budget), int(n_sites), tof, cfg) if len(pool) else pool
-    greedy = greedy_select(pool, float(budget), int(n_sites), tof, cfg) if len(pool) else pool
+    required = data.planned_sites(ctx.out)
+    with main_col:
+        if required:
+            st.markdown("**Added from map** — these sites are included when the plan satisfies all constraints.")
+            for cid, ctype in required:
+                label_col, remove_col = st.columns([4, 1])
+                label_col.write(f"{cell_name(cid, ctx.names)} · {cid} · {ctype}")
+                if remove_col.button("Remove", key=f"remove_plan_{cid}"):
+                    data.record_action(f"site:{cid}:{ctype}", "remove_from_plan", ctx.out)
+                    st.rerun()
+    try:
+        ilp = ilp_select(pool, float(budget), int(n_sites), tof, cfg, required=required)
+        greedy = greedy_select(pool, float(budget), int(n_sites), tof, cfg, required=required)
+    except ValueError as exc:
+        main_col.error(str(exc))
+        return
     sel = ilp if method.startswith("Portfolio") else greedy
     other = greedy if sel is ilp else ilp
     capex = lambda df: sum(fin["charger_types"][t]["capex_eur"] for t in df.charger_type)  # noqa: E731
@@ -134,6 +154,7 @@ def render(ctx: Ctx) -> None:
         st.write("")
         best = (pool.sort_values(["feasible", "score"], ascending=[False, False]).drop_duplicates("h3_id")
                 .sort_values("score", ascending=False).head(N_TABLE))
+        best = pd.concat([best, sel[~sel.h3_id.isin(best.h3_id)]], ignore_index=True)
         chosen_rows = sel.set_index("h3_id")
         rows, hl = [], set()
         for i, r in enumerate(best.itertuples()):
@@ -169,10 +190,8 @@ def render(ctx: Ctx) -> None:
                + table(["In plan", "Site", "Score breakdown", "Demand P50", "Capex", "NPV", "Payback", "Grid"],
                        rows, highlight=hl, num_cols={3, 4, 5, 6}))
         b1, b2, _ = st.columns([1.2, 1.2, 3])
-        report = ctx.out / "investment_report.md"
-        if report.exists():
-            b1.download_button("Export investment report", report.read_text(), "investment_report.md",
-                               "text/markdown", type="primary", key="dl_report")
+        b1.download_button("Export investment report", _report(ctx, sel, cfg, method, budget, n_sites),
+                           "investment_report.md", "text/markdown", type="primary", key="dl_report")
         b2.download_button("Map layer (GeoJSON)", _geojson(sel), "portfolio.geojson", "application/geo+json",
                            key="dl_geojson")
     with side:
@@ -189,3 +208,25 @@ def _geojson(sel: pd.DataFrame) -> str:
                       "properties": {"h3_id": r.h3_id, "charger_type": r.charger_type, "score": round(r.score, 2),
                                      "npv_eur": round(r.npv_eur, 0)}})
     return json.dumps({"type": "FeatureCollection", "features": feats})
+
+
+def _report(ctx: Ctx, sel: pd.DataFrame, cfg: dict, method: str, budget: float, n_sites: int) -> str:
+    """Export the displayed scenario, including the edited assumptions and selected solver."""
+    fin = cfg["financial"]
+    capex = sum(fin["charger_types"][t]["capex_eur"] for t in sel.charger_type)
+    lines = [f"# GridSight investment plan: {ctx.run_meta.get('city', 'bucharest')}", "",
+             f"Run date: {ctx.run_meta.get('date', 'unknown')}; {'real' if ctx.real else 'SYNTHETIC'} inputs.",
+             f"Method: {method}; budget EUR {budget:,.0f}; max {n_sites} sites.",
+             f"Selected: {len(sel)} sites; capex EUR {capex:,.0f}; total NPV EUR {sel.npv_eur.sum():,.0f}.", "",
+             "| Site | Charger | NPV (EUR) | Payback (years) | Confidence |",
+             "|---|---|---:|---:|---:|"]
+    for r in sel.itertuples():
+        name = cell_name(r.h3_id, ctx.names).replace("|", "\\|").replace("\n", " ")
+        payback = "never" if pd.isna(r.payback_years) else f"{r.payback_years:.1f}"
+        lines.append(f"| {name} ({r.h3_id}) | {r.charger_type} | {r.npv_eur:,.0f} | {payback} | {r.confidence:.2f} |")
+    lines += ["", "## Financial assumptions", "", "```json", json.dumps(fin, indent=2), "```", "",
+              "## Planning assumptions", "", f"Minimum spacing: {planning_param(cfg, 'min_site_distance_m'):g} m.",
+              "One charger type per cell; shared transformer headroom limits apply.", "",
+              "## Limitations", "", "Site demand is a heuristic. Transformer ratings, base-load profiles and topology "
+              "are assumed. This is an investment scenario, not a construction approval.", ""]
+    return "\n".join(lines)
