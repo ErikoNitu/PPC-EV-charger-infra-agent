@@ -19,7 +19,7 @@ make setup                 # .venv with all dependencies
 make data FETCH=1          # download and process the real data into data/processed/ (about 2 minutes, no keys needed)
 make train                 # tune Model A on validation, save the model (about 7 minutes)
 make eval                  # test-set metrics, full pipeline run, rebuild reports/
-make app                   # dashboard at http://localhost:8501 (press Enter at Streamlit's email prompt)
+make app                   # dashboard at http://localhost:8501
 ```
 
 `make run` re-runs only the pipeline. Without `make data FETCH=1`, every command falls back to synthetic data, so
@@ -44,6 +44,19 @@ fallback). None is needed for the default run.
 
 Outputs land in `outputs/`: `schedule.csv`, `forecast.csv`, `ops_kpis.csv`, `grid_check_result.csv`,
 `site_assessment.parquet`, `investment_report.md`, `alerts.json`, `decision_log.json`, `review_queue.json`, `report.md`.
+
+## Dashboard
+
+`make app` opens four pages, all read from `outputs/` (the **Run agent** button re-runs the pipeline):
+
+- **Map:** demand per H3 cell, existing stations, synthetic transformer zones coloured by headroom, ranked candidate
+  sites, and a detail panel with the score breakdown, financials and the terms behind the demand estimate.
+- **Investment:** the portfolio re-solved live (integer program or greedy top-N) for a chosen budget, number of
+  sites and charger types; financial assumptions are editable and feed NPV, payback and score.
+- **Operations:** LP controller vs uncontrolled charging at the hub: KPIs, hub power, transformer loading,
+  day-ahead prices, a per-charger timeline, why each window was constrained, and CSV/JSON schedule export.
+- **Agent log:** the run's stages and timings, alerts by severity, the human-review queue (decisions are recorded
+  in `outputs/human_actions.json`), input checks, and every decision with its constraint and SHAP attributions.
 
 ## Models and evaluation
 
