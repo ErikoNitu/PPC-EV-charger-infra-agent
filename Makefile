@@ -12,8 +12,8 @@ eval:        ## final train+val fit, evaluate vs baselines on test (run make tra
 	$(PY) -m gridsight.models.evaluation --source $(SOURCE)
 run:
 	$(PY) -m gridsight.run --city bucharest --date 2025-06-12
-app:         ## make app: Streamlit UI; creates synthetic demo output first if outputs/site_assessment.parquet is missing
-	@test -f outputs/site_assessment.parquet || $(PY) -m app.demo_outputs
+app:         ## make app: Streamlit UI; creates synthetic demo outputs first if any file the app reads is missing
+	@(test -f outputs/site_assessment.parquet && test -f outputs/schedule.csv && test -f outputs/grid_check_result.csv && test -f outputs/decision_log.json && test -f outputs/review_queue.json) || $(PY) -m app.demo_outputs
 	$(PY) -m streamlit run app/main.py
 test:
 	$(PY) -m pytest -q
