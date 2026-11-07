@@ -97,7 +97,7 @@ def _crashing_model(sh, sites, ts):
 
 
 def _wide_interval_model(sh, sites, ts):
-    return pd.DataFrame([dict(entity_id=s, ts=t, p10=1.0, p50=10.0, p90=30.0, model_version="scenario-wide",
+    return pd.DataFrame([dict(entity_id=s, ts=t, p10=1.0, p50=10.0, p90=100.0, model_version="scenario-wide",
                               is_fallback=False) for s in sites for t in ts])
 
 

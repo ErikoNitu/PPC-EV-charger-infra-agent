@@ -105,10 +105,10 @@ it should have, so no review entry is created for it. The stub pipeline has no s
 ### `wide_intervals`
 
 **Very wide forecast intervals.** The injected model is valid (`p10 <= p50 <= p90`, non-negative), but
-`(p90 - p10) / p50 = 2.9`, above the configured limit of 1.5.
+`(p90 - p10) / p50 = 9.9`, above the configured limit of 8.0.
 
 - Accepted as a model forecast: no fallback, no alerts, not degraded.
-- Every site goes to human review with `interval_width_ratio 2.90 > 1.5`.
+- Every site goes to human review with `interval_width_ratio 9.90 > 8.0`.
 
 ### `infinite_energy`
 
