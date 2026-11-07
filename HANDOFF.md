@@ -1,46 +1,127 @@
+# GridSight handoff (updated 2026-11-07, branch `handoff`)
 
-# GridSight (smarthack) handoff, written 2026-11-07
-
-I was acting as orchestrator: dispatching worker subagents per Linear ticket, checking their PRs, filing bugs. The user (Eriko) merges every PR; I never merge. Read [[feedback-no-pr-attribution]], [[feedback-autonomy-in-repo]] and [[github-pr-workflow]] first.
+For the next developer, human or agent. Scope: [GridSight_revised.md](GridSight_revised.md). Plan and workflow:
+[GridSight_implementation_plan.md](GridSight_implementation_plan.md), [AGENTS.md](AGENTS.md). Setup and commands:
+[README.md](README.md). Data and licences: [DATA_SOURCES.md](DATA_SOURCES.md), [data/manifest.yaml](data/manifest.yaml).
 
 ## Where things stand
-- Repo: ErikoNitu/smarthack-energy-bot, branch `master`. PRs #1 to #39 are merged. **PR #40 (GRI-32, A3 final outputs) is open and ready**: branch `agent/GRI-32-final-outputs` at `b07a76e`, master already merged into it, `make check` 458 passed / 1 skipped. Waiting on the user to merge.
-- Linear team `GRI` (Grid_sight_2026), tickets GRI-5 to GRI-50. Merged work is Done (Linear closed most automatically on merge; I did not verify GRI-30, 31, 35, 36 after their merges). GRI-32 is In Review.
-- Built and merged: contracts and validators, synthetic generator, pipeline runner and decision log (A1), validation layer and review queue (A2), stress scenarios (A4), grid network and grid check (G1, G2), hub simulator and baselines (O1), KPIs (O2), LP controller with P90 headroom (O3), battery (O4), site scoring (P1), ILP portfolio (P2), Model A features, baselines and LightGBM quantile training (M1, M2), error analysis with a holiday-calendar fix (M4), explanations (X1), Streamlit dashboard with map, investment, operations and agent-log tabs (U1, U2), data fetchers (D4 stations, D5 OSM, D6 population, D7 weather/PVGIS/prices, D8 workflow, D1 ACN token-gated), harmonisation (D9), test-writer pass and 5 bug fixes.
 
-## Not done yet (in rough priority)
-1. **GRI-49 (I1, Urgent, Backlog)**: `gridsight/run.py` still uses a stub forecast and stub schedule. Wire in the real Model A, LP controller, site planner and explainer. Start only after #40 is merged (several PRs edited run.py).
-2. **GRI-24 (M3, Model B)**: blocked on the user's choice of **training cities**. `configs/default.yaml` lists only Bucharest, so leave-one-city-out needs a `cities` list (config change, needs user approval). ACN sessions are Pasadena.
-3. **GRI-50 (bug, Backlog)**: a pandapower power flow that fails to converge (30 kVA) aborts planning instead of marking the site infeasible.
-4. **GRI-37 (U3 scenario slider)**, **GRI-38 (R1 `make eval` regenerates everything in reports/)**, **GRI-39 (R2 README + DATA_SOURCES.md)**, **GRI-40 (R3 clean-clone test)**, GRI-41 (E1 to E3 optional extras).
-5. `make eval` needs `outputs/model_a/best_params.json` from `make train` first (raw traceback otherwise). Handle in R1: clear error or dependency on train.
-6. Add a US holiday calendar before reusing the M4 calendar fix on ACN data (it only has Romanian fixed-date holidays).
+- Branch `handoff` = `origin/master` (PRs #1 to #40 merged) plus the work below. **It is not merged into master yet:**
+  open a PR from `handoff`; a human merges (rebase-merge or merge commit, no squash).
+- `make check`: ruff clean, 493 tests pass (offline, about 5 minutes). A fresh clone following only the README
+  works (`make setup`, `make check`, `make run` on synthetic data; `make eval` without `make train` prints a clear
+  message).
+- The agent runs end to end on **real data**: `make data FETCH=1 && make train && make eval && make app`
+  (about 2 + 7 + 6 minutes). Without fetched data every command falls back to synthetic data, which is what CI runs.
 
-## Running now
-- A background ACN-Data pull (`python -m gridsight.data.fetch_acn_data --out data/processed --cache-dir data/raw/acn`), started from an old worktree. About 436 pages cached out of 1,260+ for Caltech alone (plus jpl and office001); it slowed to a crawl. Output goes to the gitignored `data/`. It resumes from the cache, so it can be restarted from the main checkout (the fetcher is on master now). I offered to parallelise it or cap it to Caltech and a recent window; the user hasn't answered. When it finishes: run D9 harmonisation on it and retrain M2 on real sessions (every metric so far is on synthetic data).
-- No worker subagents should be running. The GRI-32 worker kept re-sending its report; the user resumed it a few times. Ignore repeats.
+### What was done on this branch
+
+| Area | Change | Ticket |
+|---|---|---|
+| Data | Palo Alto sessions fetcher: 259k real sessions 2011–2020, no key (`gridsight/data/fetch_palo_alto.py`). City weather / PVGIS / OPCOM CLI (`fetch_city_series.py`). GHSL population by remote windowed read, 2 s instead of a 12 GB download, cross-checked against the earlier verified full run. Manifest updated. | GRI-10, 13, 14 |
+| Splits | Test moved to 2019-Q4 (approved by the user); the COVID quarter 2020-Q2 is reported separately as `stress_windows` in `configs/default.yaml`. | GRI-38 |
+| Model A | Trained on Palo Alto (11 sites). `make train` saves the train-only fit to `outputs/model_a/model/`; the pipeline loads it. Country holiday calendars (US-CA, RO) via the `holidays` package. | GRI-23, 30 |
+| Pipeline | `gridsight/run.py --data-dir data/processed`: real inputs (`agent/real_data.py`), Model A + SHAP, LP vs uncontrolled at one hub (`agent/operations.py`), site planning on Bucharest cells with the heuristic demand. Writes `run_meta.json` (stage timings) and the files the dashboard needs. | GRI-49 |
+| Model B | Not learned: only one city has both stations and sessions. Transparent heuristic (`planning/heuristic_demand.py`), approved by the user as the scope doc's fallback. | GRI-24 |
+| Bugs | LP `_hourly_lookup` crashed on 15-min steps when a series had gaps (GRI-27). A non-converging power flow is now an overload/voltage violation instead of aborting planning (GRI-50). ENTSO-E env var name aligned to `ENTSOE_API_TOKEN` (GRI-9). | GRI-27, 50, 9 |
+| Repro | `make eval` = test evaluation + pipeline run + `python -m gridsight.reports` (rebuilds `reports/`). `make stress` runs all 10 scenarios. README and DATA_SOURCES.md written. | GRI-38, 39, 40 |
+| Dashboard | Redesigned after the design mock: Map (layers, transformer zones, ranked candidates, detail panel), Investment (live ILP vs greedy re-solve, editable financial assumptions via `planning.site_scoring.rescore_financials`), Operations (LP vs uncontrolled charts, per-charger timeline, why-cards, CSV/JSON export), Agent log (stages, alerts, review queue with Accept/Override saved to `outputs/human_actions.json`, decision detail with SHAP). | GRI-34, 35, 37 |
+
+### Current numbers (all regenerated by `make eval`, see `reports/`)
+
+- **Model A, test 2019-Q4, kWh per site-hour:** LightGBM MAE 5.53 / pinball P50 2.76 / P10–P90 coverage 0.91, vs
+  hour-of-week mean 5.91 / 2.95 / 0.89 and seasonal naive 7.42 / 3.71 / 0.77. COVID window 2020-Q2: LightGBM MAE
+  1.41 vs seasonal naive 2.09 (it adapts through its lags).
+- **Error analysis (real data, US calendar):** holiday slice mean pinball −7%, overall unchanged. Low-traffic,
+  ramp-up and gap slices are empty on Palo Alto's validation quarter (`nan` in the report).
+- **Operations, 2025-06-12:** LP €11.01 vs uncontrolled €11.93 (−7.7%), all sessions served, no overload. The
+  synthetic 400 kVA transformer never binds on that day; the synthetic stress case in `reports/operations.md` shows
+  the grid benefit (overload 1 h → 0).
+- **Investment:** ILP €429k NPV vs greedy €262k at the €100k budget. These numbers rest on placeholder financials
+  (next section).
+
+## What is real and what is not (stated in every report and in the UI)
+
+- Real: Palo Alto sessions and weather, Bucharest OSM stations / POIs / roads, GHSL population, OPCOM prices, PVGIS.
+- Transplanted: the operations hub replays Palo Alto site `pa_445_bryant_st`, shifted by whole weeks plus the time
+  zone so weekday and local hour match the run date. The analogue day is the latest same weekday not after the end
+  of the validation split, so the pipeline never touches the test split.
+- Synthetic: the grid (one transformer per H3 res-7 parent, 250/400/630 kVA by a fixed rule, synthetic base-load
+  profiles). PPC topology is not public.
+- Heuristic: site demand per cell (Model B fallback), with a fixed P10/P90 band (×0.8 / ×1.25).
 
 ## Decisions waiting on the user
-- Training cities for Model B (above).
-- API keys: ACN token is in `/home/student/Hackathons/smarthack/.env` as `ACN_DATA_TOKEN=...` (gitignored). **The raw token was accidentally printed in the transcript once, so suggest rotating it.** Still missing: `OPENCHARGEMAP_KEY`, `ENTSOE_API_TOKEN` (docs say ENTSOE_TOKEN; the fetcher reads ENTSOE_API_TOKEN, mismatch to fix). GitHub secrets for the data-fetch workflow also need setting. This is ticket GRI-9 (human).
-- Licence calls: OPCOM prices (non-commercial internal use only, so don't publish in public releases), Dundee ("No License Provided"), PVGIS (unconfirmed), OpenChargeMap third-party records. Palo Alto and Boulder have no usable source or mapping; only ACN works for real sessions.
-- Config values nobody has approved (placeholders): planning budget 100k EUR / max 3 sites / 600 m spacing, battery 100 kWh / 50 kW / 90%, finance defaults (0.25 EUR/kWh, 5% opex, 0.35 utilisation), score weights.
 
-## Rules and preferences
-- Never merge PRs, never force-push, no pushing to master (ruleset: PR required, 0 approvals, CI not enforced). Don't edit `gridsight/contracts/` or config splits without approval.
-- No Claude/AI attribution anywhere: no `Co-Authored-By`, no "Generated with" in commits or PR bodies.
-- Act without asking inside the repo. Confirm only for repo-level GitHub settings or rewriting master history.
-- Permissions: the user copied an allowlist into `.claude/settings.local.json`. I can't edit my own permission settings (blocked as self-modification).
-- Workers: one ticket per PR, branch from latest origin/master, commits prefixed `GRI-n:`, `make check`, `gh pr create` with the repo template, ticket to In Review (state id `79c4b15b-6f8c-4cef-94bb-502a51201601`) with a comment of PR link and results.
+1. **Financial assumptions** are placeholders (`configs/default.yaml` `financial:` plus defaults in
+   `planning/finance.py`). AC22 capex €2,500 saturates the financial score, so every top candidate is AC22, scores
+   about 1.00 and pays back in 0.2 years. Try values in the dashboard's Investment page, then set them in the config.
+   Same for the planning budget (100k), max sites (3) and spacing (600 m) in `agent/investment.py` / `planning/portfolio.py`.
+2. **Human-review threshold** `confidence.max_interval_width_ratio: 1.5` was set on synthetic data. Real hourly
+   site forecasts have an energy-weighted (P90−P10)/P50 of about 4, so 8 of 11 decisions go to review.
+3. **Licence sign-offs:** Palo Alto (portal-wide ODC PDDL, no dataset-specific licence), PVGIS (exact licence
+   string), OpenChargeMap third-party records. OPCOM is internal use only: `make data FETCH=1` fetches it locally
+   (`WITH_OPCOM=1` default); the release workflow passes `WITH_OPCOM=0`.
+4. **API keys** (ticket GRI-9, human): `ACN_DATA_TOKEN` (register at ev.caltech.edu; an earlier token was printed
+   in a transcript, so rotate it), `OPENCHARGEMAP_KEY`, `ENTSOE_API_TOKEN`. Put them in a gitignored `.env` and load
+   it with `set -a; source .env; set +a`; nothing loads `.env` automatically. GitHub secrets use the same names.
 
-## Gotchas that bit us
-- CI installs only `pip install -e ".[dev]"` on a clean machine. Any new dependency must be in `pyproject.toml` (lightgbm was missed once). The shared `.venv` hides this.
-- A socket-blocking guard in `tests/conftest.py` makes any real network call in tests fail. Default-argument client binding defeated monkeypatching once.
-- Strict xfail tests plus a fix PR: merge the fix PR only after removing/handling the xfail, or master goes red (happened with GRI-47).
-- Several PRs edit `gridsight/run.py`; merge order matters and conflicts are resolved with a plain merge into the branch, never a rebase or force-push.
-- Worktrees live under `.claude/worktrees/` (untracked in main); git refuses `git branch -m` there, use `git switch -c`. The editable install points at the main checkout, so use `PYTHONPATH=.` to run worktree code outside pytest.
-- numba was added (PR #35) to silence pandapower's slow-path warning.
-- MCP servers `code-review-graph` (wrong venv path from another machine), `github` and `definite` fail to connect; use `gh` and plain tools. `.mcp.json` could be fixed.
-- `gh` runs on a fine-grained token scoped to this repo; it can't read Actions runs or branch protection.
-- A peer session named `smarthack-cd` was open alongside this one; check you aren't editing the same checkout.
-- My scratchpad directory disappeared mid-session; use the project memory dir or /tmp for scratch.
+## Open work, in priority order
+
+1. Open the PR `handoff` → `master` and get it merged. Update the Linear tickets touched above (nothing on Linear
+   was updated from this branch).
+2. Settle decisions 1 and 2, re-run `make eval`, and commit the regenerated `reports/`.
+3. ACN-Data: with a token, `python -m gridsight.data.fetch_acn_data --out data/processed --cache-dir data/raw/acn`
+   (slow: 25 sessions per page; it resumes from the cache; `--sites caltech` to cut time). Then harmonise it with
+   Palo Alto and retrain. ACN has requested kWh and departure times, which the LP and the "requests met" KPI can use.
+4. A demo day where the grid binds: on 2025-06-12 the hub transformer peaks at 63%. Either a busier analogue day or
+   a smaller synthetic transformer for the hub (state it as synthetic) would show the overload-avoided story on
+   real sessions.
+5. Slides from `reports/`, a demo script on a fixed date, and a pre-generated fallback output (`outputs/` from a
+   good run).
+6. Optional: GRI-41 (grid surrogate, PPO, shooting-MPC), an LLM run summary (the dashboard uses a template now),
+   neighbourhood names for cells (currently `Cell xxxxxx` from the H3 id).
+
+## How to run and check
+
+```bash
+make setup                       # .venv with dev + geo extras
+make data FETCH=1                # real data into data/processed/ (gitignored); `make data` alone pulls a data-vN release via `gh` (not checked whether one exists)
+make train                       # tunes on validation, saves outputs/model_a/model/
+make eval                        # test metrics, pipeline run into outputs/, rebuilds reports/
+make app                         # http://localhost:8501; "Run agent" re-runs the pipeline
+make stress                      # 10 bad-data scenarios
+make check                       # ruff + all tests
+make error-analysis              # long; synthetic stress frame + real Palo Alto with the US calendar
+```
+
+## Gotchas
+
+- **Exact output lists in tests.** `tests/test_run_edge.py`, `tests/agent/test_investment.py` and
+  `tests/test_stress_scenarios.py` assert the exact files `run()` writes on synthetic data. Add new synthetic-path
+  outputs there. Real-path-only files (ops_*, cells, stations, grid_zones, transformer_headroom) are not listed.
+- `run_meta.json` holds wall-clock timings, so the determinism test compares it without timing fields.
+- **pydeck** treats every string property as a JavaScript expression: literal strings need inner quotes
+  (`radius_units="'pixels'"`), or the layer silently draws nothing.
+- **Streamlit on WSL** uses a polling file watcher and does not reliably reload edited modules: restart the server
+  after code changes. Pass `theme=None` to `st.altair_chart`, or Streamlit's theme overrides the chart styling.
+  `.streamlit/config.toml` sets the colours and `headless = true` (no email prompt).
+- **AppTest** returns selectbox options after `format_func`; tests compare labels, not raw ids.
+- Dashboard times are UTC (the run day is the UTC day); Vega-Lite would show local time, so `app/charts.py`
+  converts to naive UTC first.
+- CI installs only `pip install -e ".[dev]"`; any new runtime dependency goes in `pyproject.toml` (`holidays` was
+  added here). `rasterio` is in the optional `geo` extra (population fetcher only).
+- `tests/conftest.py` blocks real network connections; inject or patch clients (look them up at call time).
+- The Palo Alto history starts 2017-10 and the train split starts 2017-10-08 (lags need a week).
+- Strict xfail plus a fix PR: remove the xfail in the same PR, or master goes red (happened with GRI-47).
+- Worktrees live under `.claude/worktrees/` (gitignored; an accidental commit of them was undone on this branch).
+- MCP server `code-review-graph` points at a venv path from another machine and fails to connect; `.mcp.json`
+  needs the local path. `gh` was not installed on this machine.
+
+## Rules (from the team)
+
+- Never merge PRs, never force-push, never push to master. Don't edit `gridsight/contracts/` or the config splits
+  without the user's approval (the split change on this branch was approved).
+- No AI attribution in commits or PR bodies (no `Co-Authored-By`, no "Generated with"). Three early commits on this
+  branch (`c2ab00c`, `0aea353`, `653911e`) still carry a `Co-Authored-By` trailer; rewriting them was left to the
+  user, so decide before merging (squash is not allowed, so a rebase of `handoff` would be needed).
+- Commits reference tickets (`GRI-n: ...`); one ticket per PR for worker agents, `make check` before pushing.
