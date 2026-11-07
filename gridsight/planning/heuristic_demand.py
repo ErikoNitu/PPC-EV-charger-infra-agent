@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from gridsight.contracts.schemas import validate
+from gridsight.data.fetch_stations import DEFAULT_CONNECTOR_KW
 
 WEIGHTS = {"poi_retail": 1.0, "poi_office": 1.5, "poi_restaurant": 1.0, "poi_parking": 2.0,
            "road_density": 0.2, "population_k": 0.5}   # population_k = residents / 1000
@@ -45,7 +46,11 @@ def existing_chargers(cells: pd.DataFrame, stations: pd.DataFrame | None, res: i
     """Count stations and their total power per H3 cell."""
     if stations is None or stations.empty:
         return cells.assign(existing_chargers=0, existing_power_kw=0.0)
-    st = stations.assign(h3_id=[h3.latlng_to_cell(a, b, res) for a, b in zip(stations.lat, stations.lon)])
+    # A charger of unknown power (0 or NaN, e.g. a stale table) still competes: count it at the typical
+    # per-connector power rather than as 0 kW.
+    power = stations.max_power_kw.where(stations.max_power_kw > 0, DEFAULT_CONNECTOR_KW)
+    st = stations.assign(max_power_kw=power,
+                         h3_id=[h3.latlng_to_cell(a, b, res) for a, b in zip(stations.lat, stations.lon)])
     agg = st.groupby("h3_id").agg(existing_chargers=("n_connectors", "sum"),
                                   existing_power_kw=("max_power_kw", "sum"))
     out = cells.drop(columns=[c for c in ("existing_chargers", "existing_power_kw") if c in cells], errors="ignore")

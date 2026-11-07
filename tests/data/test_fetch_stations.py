@@ -52,7 +52,8 @@ def test_osm_mapping_and_power_units():
     w = df.loc["osm:way/2002"]
     assert (w.n_connectors, w.max_power_kw, w.source) == (2, 50.0, "openstreetmap")  # 50000 W -> 50 kW
     n = df.loc["osm:node/2003"]
-    assert (n.n_connectors, n.max_power_kw, n.operator) == (1, 0.0, None)  # nothing tagged: documented fallbacks
+    assert (n.n_connectors, n.max_power_kw, n.operator) == (1, st.DEFAULT_CONNECTOR_KW, None)  # nothing tagged: documented fallbacks
+    assert n.power_source == "default-per-connector"
 
 
 @pytest.mark.parametrize("text,expected", [("22 kW", 22.0), ("50000 W", 50.0), ("22", 22.0),
