@@ -40,5 +40,5 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | method | objective_npv_eur | capex_eur | n_sites | runtime_s |
 |---|---|---|---|---|
-| ilp | 2.319e+05 | 8.65e+04 | 3 | 0.01271 |
-| greedy | 4.185e+04 | 1.95e+04 | 3 | 0.005106 |
+| ilp | 2.319e+05 | 8.65e+04 | 3 | 0.01929 |
+| greedy | 4.185e+04 | 1.95e+04 | 3 | 0.006378 |
