@@ -33,7 +33,7 @@ def _run_agent(ctx) -> None:
 
 def _topbar(ctx) -> str:
     meta = ctx.run_meta
-    badge = ("Real sessions (Palo Alto, transplanted) · synthetic grid" if ctx.real else "Synthetic data · demo")
+    badge = ("Real sessions (Palo Alto, transplanted) · grid: OSM positions, assumed ratings" if ctx.real else "Synthetic data · demo")
     with st.container(key="topbar"):
         c1, c2, c3, c4 = st.columns([1.1, 3.3, 3.6, 1.0], vertical_alignment="center")
         c1.markdown(f'<div class="gs-brand">{theme.LOGO}GridSight</div>', unsafe_allow_html=True)

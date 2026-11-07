@@ -18,7 +18,7 @@ class Ctx:
     dropped_ids: list[str] = field(default_factory=list)   # rows whose h3_id is not a valid H3 cell
     cells: pd.DataFrame | None = None           # all H3 cells with heuristic demand (real runs)
     stations: pd.DataFrame | None = None
-    zones: pd.DataFrame | None = None           # SYNTHETIC grid zones
+    zones: pd.DataFrame | None = None           # grid zones: transformer_source osm (real position) or assumed
     headroom: pd.DataFrame | None = None        # base-load peak per transformer
     run_meta: dict = field(default_factory=dict)
     tid: dict = field(default_factory=dict)     # transformer id -> T-01 style label
