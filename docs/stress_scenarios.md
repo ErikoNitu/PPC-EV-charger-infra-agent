@@ -115,9 +115,8 @@ it should have, so no review entry is created for it. The stub pipeline has no s
 
 Expected: the rows are flagged as bad and kept out of the baseline, and a flag appears in `input_quality`.
 
-**Known bug [GRI-47](https://linear.app/grid-sight-2026/issue/GRI-47).** Today the rows are not flagged (`data_quality_flag = ok`).
-The baseline then turns the infinite hour-of-week mean into a zero forecast with no warning. The scenario reports
-`xfail` until the bug is fixed. The strict xfail test in `tests/test_stress_scenarios.py` names the same ticket.
+Fixed in [GRI-47](https://linear.app/grid-sight-2026/issue/GRI-47): `sanitize_site_hourly` now flags the rows as
+`infinite_energy` and keeps them out of the baseline.
 
 ## Known gaps in the outcomes
 

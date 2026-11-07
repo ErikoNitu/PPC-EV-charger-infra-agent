@@ -64,17 +64,40 @@ def test_documented_fallback_and_review_outcomes_are_stated():
     assert "human review" in _docs_section("wide_intervals").lower()
 
 
-# --- known bug: strict xfail, names the ticket -----------------------------------------------
+# --- infinite energy (GRI-47, fixed) ---------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="GRI-47: sanitize_site_hourly does not flag +inf energy")
 def test_infinite_energy_is_flagged(tmp_path):
     result = run_scenario("infinite_energy", tmp_path / "inf")
+    assert result["status"] == "pass"
     assert result["observed"]["flagged_rows"] >= 3
 
 
-def test_known_bug_scenario_reports_xfail_not_fail(tmp_path):
+# --- known-bug reporting, exercised on a temporary scenario ---------------------------------
+
+@pytest.fixture
+def known_bug_scenario(tmp_path, monkeypatch):
+    """A copy of infinite_energy marked `known_bug`, in a temporary scenario directory."""
+    scenario_dir = tmp_path / "scenarios"
+    scenario_dir.mkdir()
+    spec = (stress.SCENARIO_DIR / "infinite_energy.yaml").read_text()
+    (scenario_dir / "infinite_energy.yaml").write_text(spec + "known_bug: GRI-TEST\n")
+    monkeypatch.setattr(stress, "SCENARIO_DIR", scenario_dir)
+
+
+def _reproduce_bug(monkeypatch):
+    real = stress.observe
+
+    def buggy(out_dir):
+        obs = real(out_dir)
+        obs["flagged_rows"] = 0
+        return obs
+    monkeypatch.setattr(stress, "observe", buggy)
+
+
+def test_known_bug_scenario_reports_xfail_not_fail(tmp_path, monkeypatch, known_bug_scenario):
+    _reproduce_bug(monkeypatch)
     result = run_scenario("infinite_energy", tmp_path / "inf")
-    assert result["known_bug"] == "GRI-47"
+    assert result["known_bug"] == "GRI-TEST"
     assert result["status"] == "xfail"
     assert result["mismatches"]
 
@@ -168,7 +191,8 @@ def test_cli_runs_one_scenario_and_exits_zero(tmp_path, capsys):
     assert printed["scenario"] == "nan_energy" and printed["status"] == "pass"
 
 
-def test_cli_known_bug_exits_zero(tmp_path, capsys):
+def test_cli_known_bug_exits_zero(tmp_path, capsys, monkeypatch, known_bug_scenario):
+    _reproduce_bug(monkeypatch)
     assert main(["infinite_energy", "--out", str(tmp_path / "inf")]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "xfail"
 
@@ -194,15 +218,8 @@ def test_unknown_scenario_raises_for_run_scenario():
         run_scenario("no_such_scenario")
 
 
-def test_fixed_known_bug_is_flagged_for_removal(tmp_path, monkeypatch):
-    # Simulate the bug being fixed: the scenario now passes while still marked known_bug.
-    real = stress.observe
-
-    def fixed(out_dir):
-        obs = real(out_dir)
-        obs["flagged_rows"] = 3
-        return obs
-    monkeypatch.setattr(stress, "observe", fixed)
+def test_fixed_known_bug_is_flagged_for_removal(tmp_path, known_bug_scenario):
+    # The bug is fixed in the pipeline, so a scenario still marked known_bug must say so and fail the run.
     result = run_scenario("infinite_energy", tmp_path / "fixed")
     assert result["status"] == "fixed_known_bug"
     assert main(["infinite_energy", "--out", str(tmp_path / "fixed2")]) == 1
