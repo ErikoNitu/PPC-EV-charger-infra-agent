@@ -156,3 +156,13 @@ def test_lp_serves_at_least_as_much_as_equal_share(kpi_table):
     lp, eq = kpi_table.loc["lp_p90"], kpi_table.loc["equal_share"]
     assert lp.energy_delivered_kwh >= eq.energy_delivered_kwh - 1e-6
     assert lp.requests_fully_met_share >= eq.requests_fully_met_share - 1e-9
+
+
+def test_hourly_lookup_with_gaps_and_repeated_15min_hours():
+    """Regression (GRI-49): a series that does not cover every step hour, looked up at 15-min steps."""
+    from gridsight.ops.lp_controller import _hourly_lookup
+
+    s = pd.Series([1.0, 2.0], index=pd.date_range("2099-01-01", periods=2, freq="h", tz="UTC"))
+    steps = pd.date_range("2099-01-01", periods=16, freq="15min", tz="UTC")   # 4 hours, 2 not in s
+    out = _hourly_lookup(s, steps)
+    assert out.tolist() == [1.0] * 4 + [2.0] * 12

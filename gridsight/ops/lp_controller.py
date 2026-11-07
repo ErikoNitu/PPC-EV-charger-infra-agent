@@ -42,7 +42,8 @@ def _hourly_lookup(series: pd.Series, ts: pd.DatetimeIndex) -> np.ndarray:
     hours = ts.floor("h")
     out = s.reindex(hours)
     if out.isna().any():
-        out = s.reindex(s.index.union(hours)).ffill().bfill().reindex(hours)
+        # 15-min steps repeat each hour: union with the unique hours, or the index gets duplicate labels
+        out = s.reindex(s.index.union(hours.unique())).ffill().bfill().reindex(hours)
     return out.to_numpy(float)
 
 
