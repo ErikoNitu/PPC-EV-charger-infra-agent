@@ -1,0 +1,18 @@
+# Three hourly rows of site0 carry negative energy (-5 kWh). See docs/stress_scenarios.md.
+name: negative_kwh
+title: Negative kWh values
+description: Three hourly rows of site0 carry energy_kwh = -5. They are flagged negative_energy and kept.
+seed: 42
+mutations:
+  - {op: set_value, column: energy_kwh, value: -5.0, rows: [0, 1, 2]}
+model: baseline
+expect:
+  degraded: false
+  input_unusable: false
+  model_failure: false
+  fallback_forecast: true
+  input_quality: {negative_energy: 3}
+  alerts: 2
+  decision_types: [schedule]
+  review_entries_min: 3
+  review_reasons_contain: ["fallback forecast used"]

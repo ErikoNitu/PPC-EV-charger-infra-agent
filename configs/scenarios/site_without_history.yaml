@@ -1,0 +1,19 @@
+# Every row of site0 has NaN energy, so site0 has no usable history while the other sites are fine.
+# See docs/stress_scenarios.md.
+name: site_without_history
+title: Site with no usable history
+description: All 336 hourly rows of site0 are missing energy. site0 gets review reasons for zero history and a full gap.
+seed: 42
+mutations:
+  - {op: set_value, column: energy_kwh, value: .nan, rows: {site: site0}}
+model: baseline
+expect:
+  degraded: false
+  input_unusable: false
+  model_failure: false
+  fallback_forecast: true
+  input_quality: {missing_energy: 336}
+  alerts: 2
+  decision_types: [schedule]
+  review_entries_min: 3
+  review_reasons_contain: ["history_hours 0 < 168", "gap_fraction 1.00 > 0.2"]

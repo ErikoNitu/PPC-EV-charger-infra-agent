@@ -1,0 +1,17 @@
+# The injected model raises on every call. See docs/stress_scenarios.md.
+name: crashing_model
+title: Model raises an exception
+description: The injected model raises RuntimeError. The run falls back to the baseline and records a degraded alert.
+seed: 42
+mutations: []
+model: crash
+expect:
+  degraded: true
+  input_unusable: false
+  model_failure: true
+  fallback_forecast: true
+  input_quality: {}
+  alerts: 2
+  decision_types: [alert, schedule]
+  review_entries_min: 4
+  review_reasons_contain: ["scenario model crashed on purpose"]

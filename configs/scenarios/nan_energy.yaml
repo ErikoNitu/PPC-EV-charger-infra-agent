@@ -1,0 +1,18 @@
+# Three hourly rows of site0 have NaN energy_kwh (sensor dropout). See docs/stress_scenarios.md.
+name: nan_energy
+title: NaN energy values
+description: Three hourly rows of site0 carry NaN energy_kwh. They are flagged missing_energy and kept.
+seed: 42
+mutations:
+  - {op: set_value, column: energy_kwh, value: .nan, rows: [0, 1, 2]}
+model: baseline
+expect:
+  degraded: false
+  input_unusable: false
+  model_failure: false
+  fallback_forecast: true
+  input_quality: {missing_energy: 3}
+  alerts: 2
+  decision_types: [schedule]
+  review_entries_min: 3
+  review_reasons_contain: ["fallback forecast used"]

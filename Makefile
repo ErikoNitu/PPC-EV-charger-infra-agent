@@ -1,5 +1,5 @@
 PY ?= .venv/bin/python
-.PHONY: setup data train eval run app test check
+.PHONY: setup data train eval run app test check stress
 setup:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 FETCH ?= 0
