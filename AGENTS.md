@@ -43,3 +43,17 @@ gives you structural context (callers, dependents, test coverage) that file sear
 3. Use `get_affected_flows_tool` to understand impact.
 4. Use `query_graph_tool` pattern="tests_for" to check coverage.
 <!-- /code-review-graph MCP tools -->
+
+## GridSight worker rules (Linear workflow)
+
+Source of truth for work is **Linear** (team GridSight). Plan: `GridSight_implementation_plan.md`; scope: `GridSight_revised.md`; backlog to import: `docs/linear_backlog.md`.
+
+1. Take one ticket in state **Ready** matching your model label; move it to **In Progress** and assign yourself.
+2. Worktree + branch from latest `main`, named with the Linear identifier: `<ws>/<GS-123>-<slug>`.
+3. Read `gridsight/contracts/README.md` and the ticket. Edit only the paths the ticket lists.
+4. Small, frequent commits; commit messages reference the ticket (`GS-123: ...`). No single giant commit.
+5. Run `make check`, rebase on `main`, push, open a PR (template: change, ticket link, tests, metrics, limitations). Move ticket to **In Review**.
+6. **Never merge.** Every PR needs a human approval; only a human merges (rebase-merge or merge commit, no squash). Reviewer agents may comment but their review does not count as the approval.
+7. Forbidden: committing data/secrets/large binaries; editing `gridsight/contracts/` or `configs/` splits; reading the test split outside `models/evaluation`; tuning on test; force-push; merging any PR; inventing data sources/URLs.
+8. Blocked: comment on the ticket, set **Blocked** (label `data-blocked` for data), stop. Don't work around a contract.
+9. Ticket comments are the agent's log: post progress, PR link, and test results there.
