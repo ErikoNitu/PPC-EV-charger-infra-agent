@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import tempfile
 import time
 from pathlib import Path
 
@@ -63,11 +64,46 @@ REAL_INVEST_NOTE = ("Bucharest cells from OpenStreetMap POIs, roads and charging
 
 SYNTHETIC_CELLS = 6   # cells in the default synthetic data; each cell costs ~3 grid checks, keep the run fast
 
+# Only these files belong to a pipeline run. Models, evaluation artifacts and human audit history are retained.
+RUN_OUTPUTS = {
+    "decision_log.json", "schedule.csv", "schedule_uncontrolled.csv", "forecast.csv", "grid_check_result.csv",
+    "grid_check_result.parquet", "grid_check_uncontrolled.csv", "ops_kpis.csv", "ops_timeseries.csv",
+    "ops_sessions.csv", "ops_meta.json", "grid_zones.csv", "transformer_headroom.csv", "grid_sensitivity.csv",
+    "cells.parquet", "cell_names.csv", "stations.parquet", "alerts.json", "review_queue.json", "report.md",
+    "site_assessment.parquet", "investment_report.md", "run_meta.json",
+}
+
 
 def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
         data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG,
         explainer=None, new_sites: list[str] | None = None, data_dir: str | Path | None = None,
         model_dir: str | Path = DEFAULT_MODEL_DIR) -> dict:
+    """Build a fresh run before publishing it; failures preserve the previously displayed results."""
+    out = Path(out_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-run-", dir=out.parent) as tmp:
+        stage = Path(tmp)
+        result = _run(city, date, stage, seed, data, model, config_path, explainer, new_sites, data_dir, model_dir)
+        publish_outputs(stage, out)
+        result["files"] = sorted(p.name for p in out.iterdir())
+        return result
+
+
+def publish_outputs(stage: Path, out: Path) -> None:
+    """Publish a completed bundle, removing obsolete pipeline files but retaining unrelated artifacts."""
+    out.mkdir(parents=True, exist_ok=True)
+    generated = {p.name for p in stage.iterdir()}
+    for name in sorted(generated - {"run_meta.json"}):
+        (stage / name).replace(out / name)
+    for name in RUN_OUTPUTS - generated:
+        (out / name).unlink(missing_ok=True)
+    (stage / "run_meta.json").replace(out / "run_meta.json")
+
+
+def _run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
+         data: dict | None = None, model=None, config_path: str | Path = DEFAULT_CONFIG,
+         explainer=None, new_sites: list[str] | None = None, data_dir: str | Path | None = None,
+         model_dir: str | Path = DEFAULT_MODEL_DIR) -> dict:
     """`data` and `model(sh, sites, ts) -> forecast` can be injected (tests, real models).
 
     `explainer` (e.g. `LGBMExplainer`) adds feature attributions to each schedule decision;
@@ -217,6 +253,7 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
     validate("forecast", fc)
     fc.to_csv(out / "forecast.csv", index=False)
     if ops_res is not None:
+        write_schedule(ops_res.schedule_uncontrolled, out / "schedule_uncontrolled.csv")
         ops_res.grid_check.to_csv(out / "grid_check_result.csv", index=False)
         ops_res.grid_check_uncontrolled.to_csv(out / "grid_check_uncontrolled.csv", index=False)
         ops_res.kpis.to_csv(out / "ops_kpis.csv")

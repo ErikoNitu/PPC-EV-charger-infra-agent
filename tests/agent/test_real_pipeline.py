@@ -132,7 +132,7 @@ def test_run_real_path_writes_ops_outputs(tmp_path):
     out = tmp_path / "out"
     r = run("bucharest", "2025-06-12", out, data_dir=_processed(tmp_path), model_dir=tmp_path / "no_model")
     for f in ("ops_kpis.csv", "grid_check_result.csv", "grid_check_uncontrolled.csv", "forecast.csv",
-              "schedule.csv", "investment_report.md"):
+              "schedule.csv", "schedule_uncontrolled.csv", "investment_report.md"):
         assert f in r["files"], f
     k = pd.read_csv(out / "ops_kpis.csv", index_col=0)
     assert set(k.index) == {"uncontrolled", "lp_p90"}
@@ -143,6 +143,15 @@ def test_run_real_path_writes_ops_outputs(tmp_path):
     assert rd.load_real_inputs(_processed(tmp_path / "again"), "2025-06-12")["grid_zones"].rated_kva.isin(rd.RATINGS_KVA).all()
     sched = pd.read_csv(out / "schedule.csv")
     assert "stub" not in set(sched.binding_constraint)
+    uncontrolled = pd.read_csv(out / "schedule_uncontrolled.csv")
+    uncontrolled["ts"] = pd.to_datetime(uncontrolled.ts, utc=True)
+    validate("schedule", uncontrolled)
+    assert set(uncontrolled.charger_id) == set(sched.charger_id)
+    assert uncontrolled.power_kw.sum() * 0.25 == pytest.approx(k.loc["uncontrolled", "energy_delivered_kwh"])
+    sessions = pd.read_csv(out / "ops_sessions.csv")
+    actual = uncontrolled.groupby("charger_id").power_kw.sum() * 0.25
+    expected = sessions.groupby("station_id").kwh_uncontrolled.sum()
+    pd.testing.assert_series_equal(actual, expected, check_names=False)
     report = (out / "report.md").read_text()
     assert "Real-data run" in report and "LP controller vs uncontrolled" in report
     assert "SYNTHETIC data. Demand" not in (out / "investment_report.md").read_text()

@@ -5,6 +5,7 @@ import json
 import sys
 
 import pandas as pd
+import pytest
 
 from gridsight.contracts.schemas import validate
 from gridsight.run import main, run
@@ -76,3 +77,37 @@ def test_cli_main_prints_json_file_list(tmp_path, monkeypatch, capsys):
     assert printed["files"] == FILES
     assert printed["review_entries"] == len(json.loads((tmp_path / "review_queue.json").read_text()))
     assert printed["n_alerts"] == len(json.loads((tmp_path / "alerts.json").read_text()))
+
+
+def test_failed_report_write_preserves_previous_run(tmp_path, monkeypatch):
+    import gridsight.run as pipeline
+
+    old = {"schedule.csv": "previous schedule", "site_assessment.parquet": "previous plan",
+           "run_meta.json": '{"started": "previous"}'}
+    for name, content in old.items():
+        (tmp_path / name).write_text(content)
+
+    def fail(*args, **kwargs):
+        raise OSError("disk failure")
+
+    monkeypatch.setattr(pipeline, "write_investment_report", fail)
+    with pytest.raises(OSError, match="disk failure"):
+        run("bucharest", "2025-06-12", tmp_path, data={})
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == old
+
+
+def test_degraded_rerun_removes_stale_results_but_preserves_audit_and_models(tmp_path):
+    for name in ("site_assessment.parquet", "ops_kpis.csv", "grid_check_result.parquet", "stations.parquet", "cell_names.csv"):
+        (tmp_path / name).write_text("old run")
+    (tmp_path / "human_actions.json").write_text('[{"action": "accepted"}]')
+    model = tmp_path / "model_a" / "model"
+    model.mkdir(parents=True)
+    (model / "model_meta.json").write_text("saved model")
+    run("bucharest", "2025-06-12", tmp_path, data={})
+    assert not (tmp_path / "site_assessment.parquet").exists()
+    assert not (tmp_path / "ops_kpis.csv").exists()
+    assert not (tmp_path / "grid_check_result.parquet").exists()
+    assert not (tmp_path / "stations.parquet").exists()
+    assert not (tmp_path / "cell_names.csv").exists()
+    assert json.loads((tmp_path / "human_actions.json").read_text()) == [{"action": "accepted"}]
+    assert (model / "model_meta.json").read_text() == "saved model"
