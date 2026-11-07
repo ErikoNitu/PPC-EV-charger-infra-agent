@@ -1,11 +1,13 @@
 # Operations: LP controller vs baselines (generated)
 
-## Pipeline run (real sessions transplanted to the Bucharest hub, assumed transformer rating)
+## Pipeline run (real sessions transplanted to the Bucharest hub, synthetic transformer)
 
 | controller | energy_delivered_kwh | requests_fully_met_share | energy_cost_eur | peak_demand_kw | transformer_overload_hours | voltage_violation_hours | max_loading_pct | pv_self_consumption_share |
 |---|---|---|---|---|---|---|---|---|
-| uncontrolled | 282.6 | 1 | 31.08 | 52.8 | 0 | 0 | 61.08 | 0.8881 |
-| lp_p90 | 282.6 | 1 | 31.08 | 52.8 | 0 | 0 | 61.08 | 0.8881 |
+| uncontrolled | 282.6 | 1 | 11.93 | 52.8 | 0.75 | 0 | 114.1 | 0.8881 |
+| lp_p90 | 279.4 | 0.9048 | 11.41 | 46.2 | 0 | 0 | 99.48 | 0.882 |
+
+REAL: the hub's sessions (Palo Alto site replayed on its analogue day, validation split). SYNTHETIC: the transformer. The hub transformer is set to a demo-sized rating (see `ops_meta.json`, `rated_kva` vs `catalog_kva`) because real sessions never overload the 250-630 kVA catalog ratings. The grid binds only because of that choice. Prices use a flat fallback when OPCOM is not fetched, so the LP cost saving here comes from peak shaving, not price arbitrage.
 
 ## Synthetic stress case (small transformer, `python -m gridsight.ops.compare`)
 

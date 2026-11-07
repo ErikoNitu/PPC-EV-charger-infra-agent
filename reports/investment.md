@@ -5,14 +5,14 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 ## Portfolio
 
 - Method: ILP maximising total NPV, max 3 sites, capex budget EUR 100,000, one charger type per cell, spacing and transformer headroom as in `planning.portfolio`.
-- Selected: 3 sites, capex EUR 75,000, total NPV EUR 427,337.
+- Selected: 3 sites, capex EUR 86,500, total NPV EUR 231,893.
 - Selected sites below confidence 0.5 (human review): 0
 
 | Cell | Charger | Score | NPV (EUR) | Payback (y) | Confidence | Status |
 |---|---|---|---|---|---|---|
-| 881eeeb483fffff | DC50 | 84.4 | 143,788 | 1.5 | 0.58 | auto |
-| 881eeeb4abfffff | DC50 | 85.0 | 133,241 | 1.7 | 0.58 | auto |
-| 881eeeb6bdfffff | DC50 | 89.8 | 150,308 | 1.4 | 0.58 | auto |
+| Piața Sudului, Sector 4 (881eeeb483fffff) | DC50 | 84.4 | 106,038 | 2.6 | 0.58 | auto |
+| Piața Romană, Sector 1 (881eeeb687fffff) | AC22 | 99.6 | 13,950 | 2.1 | 0.58 | auto |
+| Teatrului, Sector 1 (881eeeb6bdfffff) | DC50 | 89.8 | 111,906 | 2.3 | 0.58 | auto |
 
 ## Candidates
 
@@ -20,16 +20,16 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | Cell | Charger | Score | NPV (EUR) | Payback (y) | Confidence | Feasible |
 |---|---|---|---|---|---|---|
-| 881eec6b2dfffff | AC22 | 99.9 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb6bdfffff | AC22 | 99.8 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb483fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.58 | yes |
-| 881eec6b23fffff | AC22 | 99.7 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb687fffff | AC22 | 99.6 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb697fffff | AC22 | 99.5 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb6b5fffff | AC22 | 99.1 | 87,183 | 0.2 | 0.58 | yes |
-| 881eeeb6b1fffff | AC22 | 98.8 | 86,620 | 0.2 | 0.58 | yes |
-| 881eec6b0dfffff | AC22 | 98.6 | 86,828 | 0.2 | 0.58 | yes |
-| 881eeeb6a9fffff | AC22 | 98.3 | 86,468 | 0.2 | 0.58 | yes |
+| Dristor, Sector 3 (881eec6b2dfffff) | AC22 | 99.9 | 13,950 | 2.1 | 0.58 | yes |
+| Teatrului, Sector 1 (881eeeb6bdfffff) | AC22 | 99.8 | 13,950 | 2.1 | 0.58 | yes |
+| Piața Sudului, Sector 4 (881eeeb483fffff) | AC22 | 99.7 | 13,950 | 2.1 | 0.58 | yes |
+| Sălăjan, Sector 3 (881eec6b23fffff) | AC22 | 99.7 | 13,950 | 2.1 | 0.58 | yes |
+| Piața Romană, Sector 1 (881eeeb687fffff) | AC22 | 99.6 | 13,950 | 2.1 | 0.58 | yes |
+| Obor, Sector 2 (881eeeb697fffff) | AC22 | 99.5 | 13,950 | 2.1 | 0.58 | yes |
+| Centrul Vechi, Sector 3 (881eeeb6b5fffff) | AC22 | 99.1 | 13,950 | 2.1 | 0.58 | yes |
+| C. A. Rosetti, Sector 2 (881eeeb6b1fffff) | AC22 | 98.8 | 13,809 | 2.2 | 0.58 | yes |
+| Pantelimon, Sector 2 (881eec6b0dfffff) | AC22 | 98.6 | 13,861 | 2.2 | 0.58 | yes |
+| Gara de Nord, Sector 1 (881eeeb6a9fffff) | AC22 | 98.3 | 13,771 | 2.2 | 0.58 | yes |
 
 ## Limitations
 
@@ -40,8 +40,8 @@ Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per
 
 | method | objective_npv_eur | capex_eur | n_sites | runtime_s |
 |---|---|---|---|---|
-| ilp | 4.273e+05 | 7.5e+04 | 3 | 0.01457 |
-| greedy | 2.615e+05 | 7500 | 3 | 0.005611 |
+| ilp | 2.319e+05 | 8.65e+04 | 3 | 0.01011 |
+| greedy | 4.185e+04 | 1.95e+04 | 3 | 0.003965 |
 
 ## Grid inputs: real vs assumed
 
@@ -59,7 +59,7 @@ Every rating scaled (0.5x smaller, 1x as assumed, 2x larger); same candidate cel
 
 | rating_scale | mean_rated_kva | feasible_cells | feasible_assessments | base_load_violations | selected_sites | portfolio_npv_eur | same_sites_as_base |
 |---|---|---|---|---|---|---|---|
-| 0.5 | 230.0 | 31 | 53 | 0 | 3 | 414,987 | False |
-| 1.0 | 460.0 | 31 | 78 | 0 | 3 | 427,337 | True |
-| 2.0 | 919.0 | 31 | 93 | 0 | 3 | 427,337 | True |
+| 0.5 | 230.0 | 31 | 53 | 0 | 3 | 222,401 | False |
+| 1.0 | 460.0 | 31 | 78 | 0 | 3 | 231,893 | True |
+| 2.0 | 919.0 | 31 | 93 | 0 | 3 | 231,893 | False |
 
