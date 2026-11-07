@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from gridsight.contracts.schemas import validate
+from gridsight.contracts.schemas import CONTRACTS, validate
+
+_COLUMNS = list(CONTRACTS["decision_record"][0])
+# Dtypes for the empty frame, so the contract kinds ("t", "f") still hold without rows.
+_EMPTY_DTYPES = {"ts": "datetime64[ns, UTC]", "confidence": "float64"}
 
 
 class DecisionLog:
@@ -28,7 +32,15 @@ class DecisionLog:
         return len(self._rows)
 
     def to_frame(self) -> pd.DataFrame:
-        df = pd.DataFrame(self._rows)
+        """Return the log as a decision_record frame.
+
+        An empty log gives a zero-row frame with the contract columns and dtypes, so it
+        still validates and `write` produces a valid (empty) decision_log.json.
+        """
+        if not self._rows:
+            df = pd.DataFrame({c: pd.Series(dtype=_EMPTY_DTYPES.get(c, object)) for c in _COLUMNS})
+        else:
+            df = pd.DataFrame(self._rows)
         validate("decision_record", df)
         return df
 

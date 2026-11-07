@@ -20,7 +20,9 @@ def write_alerts(alerts: list[dict], path: str | Path) -> None:
 
 def write_report(city: str, date: str, decisions: pd.DataFrame, alerts: list[dict],
                  path: str | Path) -> None:
-    n_review = int((decisions.status == "human_review").sum())
+    # An empty decisions frame may lack the `status` column entirely; count it as zero.
+    statuses = decisions["status"] if "status" in decisions.columns else pd.Series([], dtype=object)
+    n_review = int((statuses == "human_review").sum())
     lines = [f"# GridSight report: {city} {date}", "",
              "Stub pipeline on SYNTHETIC data.", "",
              f"- Decisions: {len(decisions)} ({n_review} need human review)",
