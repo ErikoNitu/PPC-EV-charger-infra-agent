@@ -96,6 +96,8 @@ class PandapowerGrid:
         Headroom is the loading margin to `max_loading_pct` converted to kW at the module power
         factor (linear estimate, a few % optimistic near the limit because losses grow
         quadratically), floored at 0.
+        A step whose power flow does not converge is reported for every transformer as overload and
+        voltage violation (voltage 0 p.u., linear loading estimate, headroom 0) instead of raising (GRI-50).
         """
         if self.transformers is None:
             raise RuntimeError("call build() first")
@@ -118,17 +120,27 @@ class PandapowerGrid:
             total = {tid: float(base[(tid, ts)] + extra.get((tid, ts), 0.0))
                      for tid in self.transformers.index}
             self.apply_load(total)
-            pp.runpp(net)
+            try:
+                pp.runpp(net)
+                converged = True
+            except pp.LoadflowNotConverged:
+                # GRI-50: no solution means the load is far beyond what the network can carry. Report it as
+                # a violation at this step (linear loading estimate, voltage outside limits, no headroom).
+                converged = False
             for tid, row in self.transformers.iterrows():
                 t_idx = net.trafo.index[net.trafo.name == tid][0]
-                vm = float(net.res_bus.vm_pu[net.trafo.lv_bus[t_idx]])
-                loading = float(net.res_trafo.loading_percent[t_idx])
+                if converged:
+                    vm = float(net.res_bus.vm_pu[net.trafo.lv_bus[t_idx]])
+                    loading = float(net.res_trafo.loading_percent[t_idx])
+                else:
+                    vm = 0.0
+                    loading = 100.0 * total[tid] / (row.rated_kva * POWER_FACTOR)
                 margin_pct = self.max_loading_pct - loading
                 rows.append({
                     "transformer_id": tid, "ts": ts, "loading_pct": loading,
                     "min_voltage_pu": vm, "max_voltage_pu": vm,
                     "headroom_kw": max(0.0, margin_pct / 100.0 * row.rated_kva * POWER_FACTOR),
-                    "overload": loading > self.max_loading_pct,
+                    "overload": (not converged) or loading > self.max_loading_pct,
                     "voltage_violation": not (self.v_min_pu <= vm <= self.v_max_pu)})
         out = pd.DataFrame(rows, columns=["transformer_id", "ts", "loading_pct", "min_voltage_pu",
                                           "max_voltage_pu", "headroom_kw", "overload",
