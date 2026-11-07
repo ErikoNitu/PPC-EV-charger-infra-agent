@@ -1,0 +1,71 @@
+name: data-fetch
+
+# Manually triggered only. Runs every source fetcher with the repository secrets and
+# publishes the processed parquet files as a versioned GitHub Release asset (data-vN).
+# Nothing is committed to git. CI (ci.yml) never runs this job.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to create, e.g. data-v1 (must not exist yet)"
+        required: true
+        default: "data-v1"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate release tag
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^data-v[0-9]+$ ]]; then
+            echo "::error::version must look like data-v1, got '$TAG'"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; releases are immutable, pick a new version"
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: make setup
+
+      - name: Fetch all sources
+        run: make data FETCH=1
+        env:
+          ACN_DATA_TOKEN: ${{ secrets.ACN_DATA_TOKEN }}
+          OPENCHARGEMAP_KEY: ${{ secrets.OPENCHARGEMAP_KEY }}
+          ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}
+
+      - name: Publish release asset
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(data/processed/*.parquet)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::no parquet files were produced in data/processed/"
+            exit 1
+          fi
+          (cd data/processed && sha256sum *.parquet > SHA256SUMS)
+          gh release create "$TAG" "${files[@]}" data/processed/SHA256SUMS \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes "Processed GridSight data, built by data-fetch run ${GITHUB_RUN_ID} at commit ${GITHUB_SHA}. Pull with: make data"
