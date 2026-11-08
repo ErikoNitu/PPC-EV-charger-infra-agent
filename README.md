@@ -120,11 +120,27 @@ their cards rather than widening the page.
 
 ## Optional hub world model
 
-The standalone world model combines learned transformer loading/voltage with exact energy accounting.
-An optional PyTorch ensemble supports NVIDIA GPUs, varying power factor/supply voltage, batched rollouts,
+The world model combines learned transformer loading/voltage with exact energy accounting. The
+**Operations** page loads a trained model for interactive charging-cap comparisons: energy delivered,
+remaining energy, transformer loading and voltage, with an optional pandapower check and CSV export.
+It uses a hypothetical energy queue; individual vehicle arrivals and deadlines remain in the LP controller.
+
+The app discovers `world_model_gpu/` or `world_model/` inside its output directory, preferring the GPU-trained
+artifact. Set `GRIDSIGHT_WORLD_MODEL_DIR=/path/to/model make app` to use another directory. Inference runs
+on CPU, including for GPU-trained weights; neural artifacts need the `[world]` extra on the app host.
+Until a model is trained, Operations shows setup instructions and its existing schedule view still works.
+
+An optional PyTorch ensemble supports NVIDIA training, varying power factor/supply voltage, batched rollouts,
 and model-disagreement estimates. See [the RTX 5070 setup and training guide](docs/world_model.md).
 The original CPU workflow remains `make world-train`, `make world-eval`, `make world-demo`; it uses
 LightGBM and writes to `outputs/world_model/`. Both backends evaluate unseen simulated days against a baseline.
+
+For session-aware previews, run `make world-sessions-train` on the existing processed Palo Alto sessions,
+then select **Predicted vehicle sessions** in Operations. It learns arrival counts and samples joint
+historical dwell/energy proxies. Both charging caps share the same vehicles; charging respects each
+arrival and departure, with separate departed-unmet and pending-energy results. Validation selects between
+learned arrivals and a seasonal baseline. Existing grid artifacts work unchanged. Setup and limitations
+are in the [session upgrade guide](docs/world_model.md#session-aware-upgrade-train-on-existing-sessions).
 
 ## Robustness
 

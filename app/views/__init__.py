@@ -1,4 +1,4 @@
-"""One module per dashboard page. Each `render(ctx)` reads only pipeline outputs (see app/data.py)."""
+"""Dashboard pages using pipeline outputs and optional trained world-model previews."""
 from __future__ import annotations
 
 import json

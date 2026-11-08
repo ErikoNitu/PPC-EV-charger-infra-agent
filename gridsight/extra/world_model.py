@@ -1,7 +1,8 @@
 """Minimal hub world model: learned grid response + exact 15-minute energy accounting.
 
 The learned component emulates the existing one-transformer pandapower network, not a real
-PPC feeder. Background load is supplied by the caller; arrivals/departures are not learned.
+PPC feeder. Background load is supplied by the caller. An optional session model adds
+arrival forecasts and joint dwell-time/delivered-energy proxy scenarios.
 The original LightGBM model runs on CPU; the optional neural ensemble supports CUDA.
 """
 from __future__ import annotations
@@ -309,12 +310,25 @@ def main() -> None:
     train_parser.add_argument("--epochs", type=int, default=300)
     train_parser.add_argument("--batch-size", type=int, default=2048)
     train_parser.add_argument("--workers", type=int, default=1, help="parallel CPU workers for physics labels")
+    session_parser = sub.add_parser("train-sessions", help="fit arrival and joint dwell/energy-proxy behavior on historical sessions")
+    session_parser.add_argument("--sessions", type=Path, default=Path("data/processed/sessions_palo_alto.parquet"))
+    session_parser.add_argument("--out", type=Path, default=Path("outputs/session_world_model"))
+    session_parser.add_argument("--config", type=Path, default=None)
+    session_parser.add_argument("--calendar", choices=("US", "RO"), default="US")
+    session_parser.add_argument("--rounds", type=int, default=150)
     demo_parser = sub.add_parser("demo", help="compare two action rollouts against physics")
     demo_parser.add_argument("--out", type=Path, default=Path("outputs/world_model"))
     demo_parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="cpu")
     args = parser.parse_args()
     try:
-        if args.command == "train":
+        if args.command == "train-sessions":
+            from gridsight.extra.session_model import train_sessions
+            from gridsight.extra.session_validation import validate_session_model
+
+            model = train_sessions(args.sessions, args.out, args.config, args.calendar, args.rounds)
+            report = validate_session_model(model, args.sessions, args.out, args.config)
+            print(f"Saved session model in {args.out}. Validation: {report}", flush=True)
+        elif args.command == "train":
             if args.backend == "neural":
                 from gridsight.extra.neural_world_model import train_neural
 

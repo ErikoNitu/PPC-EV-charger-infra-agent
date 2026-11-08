@@ -1,4 +1,4 @@
-"""Operations: smart charging at the hub over the next 24 h, LP controller vs uncontrolled charging."""
+"""Operations: learned charging previews and LP controller vs uncontrolled charging."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,7 @@ import streamlit as st
 from app import charts, data
 from app.theme import esc, kpi_row, md, pill
 from app.views import Ctx
+from app.views.world_model_view import render as render_world_model
 from gridsight.explain.constraints import explain_constraint
 
 CTRL = {"LP controller": "lp", "Uncontrolled": "uncontrolled"}
@@ -105,6 +106,7 @@ def _fallback(ctx: Ctx) -> None:
 
 
 def render(ctx: Ctx) -> None:
+    render_world_model(ctx)
     ts = data.read_table("ops_timeseries.csv", ctx.out)
     meta = data.read_json("ops_meta.json", ctx.out, None)
     kp = data.read_table("ops_kpis.csv", ctx.out, ts_cols=())
