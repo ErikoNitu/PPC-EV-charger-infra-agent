@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from gridsight.contracts.schemas import validate
+from gridsight.contracts.schemas import ContractError, validate
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
 EPS = 1e-6
@@ -102,23 +102,51 @@ def baseline_forecast(sh: pd.DataFrame, sites: list[str], ts: pd.DatetimeIndex,
 
 
 def repair_forecast(fc: pd.DataFrame, baseline: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
-    """Check a model forecast; swap in baseline rows (is_fallback=True) for any bad rows."""
-    if not isinstance(fc, pd.DataFrame) or not {"entity_id", "ts", "p10", "p50", "p90"} <= set(fc.columns):
+    """Return exactly the expected site/hour grid, repairing missing or ambiguous rows.
+
+    Baseline keys define the request. Unexpected or malformed model keys reject
+    the model response; missing keys, duplicated keys and invalid quantiles use
+    their corresponding baseline rows, retaining explicit fallback flags.
+    """
+    keys = ["entity_id", "ts"]
+    validate("forecast", baseline)
+    if baseline.duplicated(keys).any():
+        raise ValueError("baseline forecast keys must be unique")
+    if not isinstance(fc, pd.DataFrame) or not set(FORECAST_COLS) <= set(fc.columns):
         return baseline.copy(), [dict(kind="forecast_contract", reason="forecast missing columns")]
-    fc = fc.copy()
-    vals = fc[["p10", "p50", "p90"]].apply(pd.to_numeric, errors="coerce")
+    expected = pd.MultiIndex.from_frame(baseline[keys])
+    candidate = fc.copy().reset_index(drop=True)
+    if not candidate.empty:
+        valid_time_type = isinstance(candidate.ts.dtype, pd.DatetimeTZDtype) and str(candidate.ts.dt.tz) == "UTC"
+        valid_entities = candidate.entity_id.map(lambda value: isinstance(value, str)).all()
+        if not valid_time_type or candidate.ts.isna().any() or not valid_entities:
+            return baseline.copy(), [dict(kind="forecast_contract", reason="forecast has malformed site/hour keys")]
+        if not pd.MultiIndex.from_frame(candidate[keys]).isin(expected).all():
+            return baseline.copy(), [dict(kind="forecast_contract", reason="forecast contains unexpected site/hour keys")]
+    vals = candidate[["p10", "p50", "p90"]].apply(pd.to_numeric, errors="coerce")
     bad = (vals.isna().any(axis=1) | ~((vals.p10 <= vals.p50) & (vals.p50 <= vals.p90)) | (vals.p10 < 0)
            | ~np.isfinite(vals.to_numpy(dtype=float)).all(axis=1))
-    if not bad.any():
-        validate("forecast", fc)
-        return fc, []
-    issues = [dict(kind="forecast_rows_replaced", reason="invalid quantiles or NaN", rows=int(bad.sum()))]
-    repl = baseline.merge(fc.loc[bad, ["entity_id", "ts"]], on=["entity_id", "ts"])
-    good = pd.concat([fc[~bad], repl], ignore_index=True)
-    if good.empty:
-        good = baseline.copy()
-    validate("forecast", good)
-    return good, issues
+    bad |= candidate.duplicated(keys, keep=False)
+    good = candidate.loc[~bad, FORECAST_COLS]
+    good_keys = pd.MultiIndex.from_frame(good[keys])
+    missing = ~expected.isin(good_keys)
+    if not bad.any() and not missing.any():
+        try:
+            validate("forecast", fc)
+        except ContractError as exc:
+            return baseline.copy(), [dict(kind="forecast_contract", reason=str(exc))]
+        return fc.copy(), []
+    replacement = baseline.loc[missing, FORECAST_COLS].copy()
+    replacement["is_fallback"] = True
+    repaired = pd.concat([good, replacement], ignore_index=True)
+    repaired = repaired.set_index(keys).reindex(expected).reset_index()
+    try:
+        validate("forecast", repaired)
+    except ContractError as exc:
+        return baseline.copy(), [dict(kind="forecast_contract", reason=str(exc))]
+    issues = [dict(kind="forecast_rows_replaced", reason="missing, duplicated or invalid forecast rows",
+                   rows=int(missing.sum()))]
+    return repaired, issues
 
 
 def entity_confidence(fc: pd.DataFrame, stats: pd.DataFrame, cfg: dict) -> pd.DataFrame:

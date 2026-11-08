@@ -39,10 +39,13 @@ def top_features(contrib: np.ndarray, X: pd.DataFrame, top_k: int) -> list[dict]
 class LGBMExplainer:
     """Model A (`gridsight.models.lgbm.LGBMQuantile`) explainer on the p50 booster."""
 
-    def __init__(self, model, target: str = "p50") -> None:
+    def __init__(self, model, target: str = "p50", *, time_offset=pd.Timedelta(0)) -> None:
         if target not in model.models:
             raise RuntimeError("model must be fit() before explaining")
         self.model, self.target = model, target
+        self.time_offset = pd.Timedelta(time_offset)
+        if pd.isna(self.time_offset):
+            raise ValueError("explanation time offset must be finite")
 
     def explain_rows(self, X: pd.DataFrame, top_k: int = 5) -> dict:
         X = X[self.model.features]
@@ -52,9 +55,9 @@ class LGBMExplainer:
                 "top_features": top_features(contrib[:, :-1], X, top_k)}
 
     def explain_entity(self, entity_id: str, start: pd.Timestamp, horizon_h: int = 24, top_k: int = 5) -> dict:
-        """Attribution of the forecast for one site over [start, start + horizon_h)."""
+        """Explain the source-clock features behind the requested replay forecast."""
         m = self.model
-        f = build_features(m._hist, m._weather, [entity_id], pd.Timestamp(start), horizon_h, m.calendar)
+        f = build_features(m._hist, m._weather, [entity_id], pd.Timestamp(start) - self.time_offset, horizon_h, m.calendar)
         return self.explain_rows(f, top_k)
 
 

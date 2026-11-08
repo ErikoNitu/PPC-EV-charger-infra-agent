@@ -1,9 +1,34 @@
 # Dashboard theme (matches app/theme.py) and no first-run prompt.
 [theme]
+base = "light"
 primaryColor = "#0f766e"
 backgroundColor = "#f3f4f1"
 secondaryBackgroundColor = "#ffffff"
 textColor = "#1f2933"
+borderColor = "#7d8b99"
+showWidgetBorder = true
+dataframeBorderColor = "#e4e6e1"
+dataframeHeaderBackgroundColor = "#e8eeeb"
+dataframeHeaderTextColor = "#1f2933"
+linkColor = "#0b5f59"
+linkUnderline = true
+codeBackgroundColor = "#17232d"
+codeTextColor = "#e5e7eb"
+blueColor = "#3b6fd8"
+blueBackgroundColor = "#e8effc"
+blueTextColor = "#234f9f"
+greenColor = "#15803d"
+greenBackgroundColor = "#e3f3ee"
+greenTextColor = "#11634f"
+yellowColor = "#a66b00"
+yellowBackgroundColor = "#fdf3e1"
+yellowTextColor = "#754d00"
+redColor = "#c2410c"
+redBackgroundColor = "#fde8e2"
+redTextColor = "#8f2d13"
+grayColor = "#52606d"
+grayBackgroundColor = "#eef0ec"
+grayTextColor = "#52606d"
 font = "sans serif"
 
 [server]

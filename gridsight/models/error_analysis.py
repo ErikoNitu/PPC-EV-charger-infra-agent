@@ -88,7 +88,8 @@ def analyse(source: str, out_dir: str | Path, calendar: str = "calendar") -> dic
     """`calendar` is the feature set of the fix: "calendar" (legacy fixed dates, synthetic) or a country one."""
     cfg = load_config()
     splits, seed = cfg["splits"], cfg["seeds"]["global"]
-    d = load_data(source, splits, seed)
+    val_stop = _ts(splits["val"][1]) + pd.Timedelta(days=1)
+    d = load_data(source, splits, seed, cutoff=val_stop)
     sh, wx = d["site_hourly"], d["weather"]
     train_end = _ts(splits["val"][0])
     out = Path(out_dir)

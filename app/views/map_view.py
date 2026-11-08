@@ -8,7 +8,20 @@ import pydeck as pdk
 import streamlit as st
 
 from app import data
-from app.theme import COMPONENT_COLORS, COMPONENT_NAMES, DEMAND_RAMP, esc, eur, hbars, label, md, pill, table
+from app.theme import (
+    COMPONENT_COLORS,
+    COMPONENT_NAMES,
+    DEMAND_RAMP,
+    INK,
+    SURFACE,
+    esc,
+    eur,
+    hbars,
+    label,
+    md,
+    pill,
+    table,
+)
 from app.views import Ctx, cell_name, cell_sub, headroom_after, ranked_sites, site_status
 from gridsight.planning.heuristic_demand import COMPETITION_PER_CHARGER, WEIGHTS
 
@@ -44,7 +57,7 @@ def _left(ctx: Ctx, types: list[str]) -> tuple[dict, str | None, bool]:
              '<div>&#9312; Candidate site, by rank</div></div>')
     with st.container(key="card_modelb"):
         label("Site demand · Model B")
-        md(table(["", ""], [["Leave-one-city-out ρ", '<span class="mono">n/a</span>'],
+        md(table(["", ""], [["Leave-one-city-out ρ", '<span class="mono" style="white-space:nowrap">n/a</span>'],
                             ["Cities with sessions", '<span class="mono">1</span>'],
                             ["Heuristic fallback", "<b>On</b>"]]).replace("<thead><tr><th></th><th></th></tr></thead>", ""))
         md('<div class="gs-sub" style="margin-top:6px">Only Palo Alto has both stations and sessions, so a learned '
@@ -76,6 +89,10 @@ def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
         q = c.label_kwh.rank(pct=True).fillna(0)
         c["color"] = [DEMAND_RAMP[min(int(v * 5), 4)] + [170] for v in q]
         c["kwh"] = c.label_kwh.round(0)
+        c["tooltip_title"] = [esc(cell_name(cid, ctx.names)) for cid in c.h3_id]
+        c["tooltip_detail"] = [esc((f"Estimated demand: {energy:,.0f} kWh/year" if pd.notna(energy)
+                                    else "Demand estimate unavailable") + f" · H3 {cid}")
+                               for cid, energy in zip(c.h3_id, c.label_kwh)]
         lyr.append(pdk.Layer("H3HexagonLayer", c, get_hexagon="h3_id", get_fill_color="color", stroked=True, extruded=False,
                              get_line_color=[255, 255, 255, 120], line_width_min_pixels=0.5, pickable=True))
     if layers["zones"] and ctx.zones is not None and not ctx.zones.empty and ctx.headroom is not None and not ctx.headroom.empty:
@@ -84,27 +101,43 @@ def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
         z = z.merge(par.drop_duplicates("transformer_id")[["transformer_id", "parent"]], on="transformer_id")
         z["line"] = [_band(p)[1] + [230] for p in z.headroom_pct]
         src = _sources(ctx)
-        z["text"] = [f"{ctx.tid.get(t, t)} {p:+.0f}% ({'OSM' if src.get(t) == 'osm' else 'assumed'})"
-                     for t, p in zip(z.transformer_id, z.headroom_pct)]
+        z["text"] = [ctx.tid.get(t, t) for t in z.transformer_id]
+        z["tooltip_title"] = [esc(f"Transformer {ctx.tid.get(t, t)}") for t in z.transformer_id]
+        z["tooltip_detail"] = [esc(f"Headroom at base-load peak: {pct:+.0f}% · "
+                                   f"Position: {'OpenStreetMap' if src.get(tid) == 'osm' else 'assumed'} · "
+                                   "Rating and topology: assumed")
+                               for tid, pct in zip(z.transformer_id, z.headroom_pct)]
         z[["lat", "lon"]] = [h3.cell_to_latlng(p) for p in z.parent]
         lyr.append(pdk.Layer("H3HexagonLayer", z, get_hexagon="parent", filled=False, stroked=True, extruded=False,
-                             get_line_color="line", line_width_min_pixels=2))
+                             get_line_color="line", line_width_min_pixels=2, pickable=True))
         lyr.append(pdk.Layer("TextLayer", z, get_position="[lon, lat]", get_text="text", get_size=12,
                              get_color=[31, 41, 51], background=True, get_background_color=[255, 255, 255, 220],
-                             font_family="'IBM Plex Mono, monospace'", font_weight=600))
+                             font_family="'IBM Plex Mono, monospace'", font_weight=600, pickable=True))
     if layers["zones"] and ctx.zones is not None and "transformer_source" in ctx.zones:
         real = ctx.zones[ctx.zones.transformer_source == "osm"].drop_duplicates("transformer_id")
         if len(real):                                   # REAL positions (OpenStreetMap), drawn as orange dots
+            real = real.assign(
+                tooltip_title=[esc(f"Transformer {ctx.tid.get(t, t)}") for t in real.transformer_id],
+                tooltip_detail="Position from OpenStreetMap · Rating and topology: assumed")
             lyr.append(pdk.Layer("ScatterplotLayer", real, get_position="[trafo_lon, trafo_lat]",
                                  get_fill_color=[217, 119, 6], get_radius=5, radius_units="'pixels'", pickable=True))
     if layers["stations"] and ctx.stations is not None:
-        lyr.append(pdk.Layer("ScatterplotLayer", ctx.stations, get_position="[lon, lat]", get_fill_color=[23, 35, 45],
+        stations = ctx.stations.copy()
+        stations["tooltip_title"] = [esc(f"Station {sid}") for sid in stations.station_id]
+        stations["tooltip_detail"] = [esc(f"Recorded power: {row.max_power_kw:g} kW · {row.n_connectors} connectors"
+                                          + (f" · Operator: {row.operator}" if pd.notna(row.operator) else ""))
+                                      for row in stations.itertuples()]
+        lyr.append(pdk.Layer("ScatterplotLayer", stations, get_position="[lon, lat]", get_fill_color=[23, 35, 45],
                              get_radius=3, radius_units="'pixels'", pickable=True))
     pts = data.with_positions(ranked.head(N_SHOWN))
     if layers["candidates"] and len(pts):
         pts["fill"] = [[23, 35, 45] if r == 1 else [255, 255, 255] for r in pts["rank"]]
         pts["ink"] = [[255, 255, 255] if r == 1 else [23, 35, 45] for r in pts["rank"]]
         pts["label"] = pts["rank"].astype(str)
+        pts["tooltip_title"] = [esc(f"Candidate #{rank}: {cell_name(cid, ctx.names)}")
+                                for rank, cid in zip(pts["rank"], pts.h3_id)]
+        pts["tooltip_detail"] = [esc(f"{row.charger_type} · Score {row.score / 100:.2f} · {site_status(row)[0]}")
+                                 for row in pts.itertuples()]
         lyr.append(pdk.Layer("ScatterplotLayer", pts, get_position="[lon, lat]", get_fill_color="fill",
                              get_line_color=[23, 35, 45], stroked=True, line_width_min_pixels=2,
                              get_radius=12, radius_units="'pixels'", pickable=True))
@@ -115,7 +148,8 @@ def _deck(ctx: Ctx, ranked: pd.DataFrame, layers: dict) -> pdk.Deck:
     else:
         ll = pts[["lat", "lon"]].to_numpy() if len(pts) else np.array([[44.4268, 26.1025]])
     view = pdk.ViewState(latitude=float(ll[:, 0].mean()), longitude=float(ll[:, 1].mean()), zoom=10.4)
-    tip = {"html": "<b>{h3_id}</b><br/>{kwh} kWh/yr", "style": {"fontSize": "12px"}}
+    tip = {"html": "<b>{tooltip_title}</b><br/>{tooltip_detail}",
+           "style": {"fontSize": "12px", "maxWidth": "280px", "backgroundColor": SURFACE, "color": INK}}
     return pdk.Deck(layers=lyr, initial_view_state=view, map_provider="carto", map_style="light", tooltip=tip)
 
 
@@ -182,14 +216,13 @@ def _detail(ctx: Ctx, ranked: pd.DataFrame) -> str | None:
                                              for k, v in facts) + "</div>")
         md('<div class="gs-sub" style="margin-top:8px">P10/P90 are the heuristic\'s fixed band (x0.8 / x1.25), '
            "not a model interval.</div>")
-        c1, c2 = st.columns(2)
         in_plan = (cid, r.charger_type) in data.planned_sites(ctx.out)
         if in_plan:
             st.success("Added to your investment plan.")
-        if c1.button("Add to plan", key="add_plan", type="primary", width="stretch", disabled=in_plan or not r.feasible):
+        if st.button("Add to plan", key="add_plan", type="primary", width="stretch", disabled=in_plan or not r.feasible):
             data.record_action(f"site:{cid}:{r.charger_type}", "add_to_plan", ctx.out)
             st.rerun()
-        if c2.button("Send to human review", key="send_review", width="stretch"):
+        if st.button("Send to human review", key="send_review", width="stretch"):
             data.record_action(f"site:{cid}:{r.charger_type}", "send_to_review", ctx.out,
                                details={"confidence": float(r.confidence), "npv_eur": float(r.npv_eur),
                                         "score": float(r.score), "feasible": bool(r.feasible)})

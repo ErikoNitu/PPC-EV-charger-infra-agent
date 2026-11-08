@@ -72,6 +72,8 @@ def pv_self_consumption_share(
     pv_profile: pd.DataFrame,
     pv_kwp: float,
     step_h: float = SCHEDULE_STEP_H,
+    *,
+    window=None,
 ) -> float:
     """Share of PV generation used on site, compared hour by hour over the schedule window.
 
@@ -79,9 +81,33 @@ def pv_self_consumption_share(
     Self-consumed energy per hour is `min(load, pv)`. The result is self-consumed / generated.
     Only the scheduled charging load is counted; base load is not part of the schedule.
     Raises ValueError if PV is missing for a scheduled hour.
+
+    With ``window`` (the complete, equally spaced evaluation-step timestamps),
+    include PV generation during idle steps and compare load/PV in each step.
+    This gives controllers the same denominator and accounts for partial hours.
+    Without a window, retain the hourly calculation over scheduled hours.
     """
     if pv_kwp < 0:
         raise ValueError("pv_self_consumption_share: pv_kwp must be >= 0")
+    if window is not None:
+        index = pd.DatetimeIndex(window)
+        if index.tz is None or index.hasnans or not index.is_unique or not index.is_monotonic_increasing:
+            raise ValueError("pv_self_consumption_share: window must have sorted, unique timezone-aware timestamps")
+        if not np.isfinite(step_h) or step_h <= 0:
+            raise ValueError("pv_self_consumption_share: step_h must be finite and positive")
+        if len(index) > 1 and not (index[1:] - index[:-1] == pd.Timedelta(hours=step_h)).all():
+            raise ValueError("pv_self_consumption_share: window must include every evaluation step")
+        if not schedule.ts.isin(index).all():
+            raise ValueError("pv_self_consumption_share: window does not cover all schedule steps")
+        load_kw = schedule.groupby("ts").power_kw.sum().reindex(index, fill_value=0.0)
+        pv_kw = pv_profile.set_index("ts").pv_kw_per_kwp.reindex(index.floor("h")) * pv_kwp
+        if pv_kw.isna().any():
+            raise ValueError("pv_self_consumption_share: pv_profile misses evaluation hours")
+        generated = float(pv_kw.sum() * step_h)
+        if generated <= 0:
+            return math.nan
+        self_used = float(np.minimum(load_kw.to_numpy(), pv_kw.to_numpy()).sum() * step_h)
+        return self_used / generated
     hour = schedule["ts"].dt.floor("h")
     load_kwh = (schedule["power_kw"] * step_h).groupby(hour).sum()
     pv = pv_profile.set_index("ts")["pv_kw_per_kwp"] * pv_kwp

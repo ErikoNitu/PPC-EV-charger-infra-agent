@@ -50,7 +50,8 @@ def train(source: str = "synthetic", out_dir: str | Path = "outputs/model_a", co
           grid: dict | None = None) -> dict:
     cfg = load_config(config_path) if config_path else load_config()
     splits, seed = cfg["splits"], cfg["seeds"]["global"]
-    d = load_data(source, splits, seed)
+    val_stop = _ts(splits["val"][1]) + pd.Timedelta(days=1)
+    d = load_data(source, splits, seed, cutoff=val_stop)
     sh, wx = d["site_hourly"], d["weather"]
     params, table = tune(sh, wx, splits, seed, grid or GRID)
     # validation comparison: best LGBM and baselines, all fit on train rows only

@@ -56,10 +56,18 @@ artifacts available, start `make app`, open **Operations**, and select **Predict
 The app discovers `session_world_model/` beneath its output directory; `GRIDSIGHT_SESSION_MODEL_DIR` selects
 another behavior-model directory. `GRIDSIGHT_WORLD_MODEL_DIR` still selects the independent grid artifact.
 
+When real processed data is present, the full dashboard also needs Model A. Run `make train` once if
+`outputs/model_a/model/model_meta.json` is missing. `make app` then creates any missing pipeline outputs
+before launching the dashboard; final test-set evaluation is a separate reporting step.
+If an older demo bundle already exists, run `make run` (or **Run agent** in the dashboard) after training
+Model A to regenerate it from the real processed inputs.
+
 For an M1 starting without a grid artifact, an optional CPU neural run is:
 
 ```bash
 python -m pip install -e ".[app,world]"
+make train
+make run
 python -m gridsight.extra.world_model train --backend neural --device cpu --days 64 --epochs 150 --workers 1 --out outputs/world_model_m1
 make world-sessions-train
 GRIDSIGHT_WORLD_MODEL_DIR=outputs/world_model_m1 make app

@@ -39,6 +39,28 @@ def synthetic_banner(ctx: Ctx) -> str | None:
     return None if ctx.real else SYNTHETIC_BANNER
 
 
+def grid_source_label(ctx: Ctx) -> str:
+    """Describe the transformer positions actually present in this run."""
+    zones = ctx.zones
+    if zones is None or not {"transformer_id", "transformer_source"} <= set(zones.columns):
+        return "grid: assumed positions and ratings"
+    sources = zones.drop_duplicates("transformer_id").transformer_source
+    mapped = int(sources.eq("osm").sum())
+    if not mapped:
+        return "grid: assumed positions and ratings"
+    return f"grid: {mapped}/{len(sources)} OSM positions · assumed ratings"
+
+
+def price_source_label(ctx: Ctx) -> str:
+    """The current real-data loader records every flat-price fallback in its notes."""
+    notes = ctx.run_meta.get("notes", []) or []
+    if isinstance(notes, str):
+        notes = [notes]
+    if any(isinstance(note, str) and note.startswith("prices:") and "flat" in note.lower() for note in notes):
+        return "Flat price fallback (assumed)"
+    return "Day-ahead price · OPCOM PZU" if ctx.real else "Synthetic price scenario"
+
+
 def load_ctx() -> Ctx:
     out = data.output_dir()
     errors = []

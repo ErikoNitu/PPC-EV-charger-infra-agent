@@ -59,7 +59,7 @@ def _kpi_row(name, sessions, schedule, delivered, chk, prices, pv) -> dict:
            "voltage_violation_hours": kpis.voltage_violation_hours(chk, STEP_H),
            "max_loading_pct": float(chk.loading_pct.max()) if len(chk) else 0.0}
     try:
-        row["pv_self_consumption_share"] = kpis.pv_self_consumption_share(schedule, pv, PV_KWP)
+        row["pv_self_consumption_share"] = kpis.pv_self_consumption_share(schedule, pv, PV_KWP, window=chk.ts)
     except (ValueError, KeyError, AttributeError):
         row["pv_self_consumption_share"] = float("nan")
     return row

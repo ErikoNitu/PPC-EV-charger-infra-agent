@@ -54,7 +54,7 @@ def main() -> int:
         return 0
     if action == "needs_model":
         print(f"make app: real data found in {DATA_DIR}/ but the outputs in {out}/ are missing and there is no "
-              f"trained Model A at {MODEL_META.parent}/. Run `make train && make eval` first. Nothing was written.",
+              f"trained Model A at {MODEL_META.parent}/. Run `make train`, then `make app` again. Nothing was written.",
               file=sys.stderr)
         return 1
     if action == "real":

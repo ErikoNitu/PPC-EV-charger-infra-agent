@@ -18,8 +18,12 @@ SLATE = "#64748b"
 RED = "#c2410c"
 GREEN = "#15803d"
 INK = "#1f2933"
-MUTED = "#6b7280"
+MUTED = "#52606d"
 LINE = "#e4e6e1"
+BACKGROUND = "#f3f4f1"
+SURFACE = "#ffffff"
+WIDGET_LINE = "#7d8b99"
+CODE_TEXT = "#e5e7eb"
 COMPONENT_COLORS = {"demand": TEAL, "competition": BLUE, "grid": AMBER, "financial": SLATE, "access": "#8b5cf6"}
 COMPONENT_NAMES = {"demand": "Demand", "competition": "Coverage gap", "grid": "Grid feasibility",
                    "financial": "Financials", "access": "Road access"}
@@ -30,16 +34,84 @@ CSS = f"""
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 html, body, .stApp, [data-testid="stMarkdownContainer"], button, input, select, textarea {{
   font-family: 'IBM Plex Sans', system-ui, sans-serif; }}
-.stApp {{ background: #f3f4f1; color: {INK}; }}
+.stApp {{ background: {BACKGROUND}; color: {INK}; color-scheme: light; }}
+[data-testid="stMainBlockContainer"] {{ color: {INK}; }}
+/* Inherit each surface's foreground, including the navy header and code badges. */
+.stApp [data-testid="stMarkdownContainer"] {{ color: inherit; }}
 header[data-testid="stHeader"] {{ display: none; }}
 [data-testid="stMainBlockContainer"], .block-container {{ padding-top: 0 !important; max-width: 1560px; }}
 [data-testid="stAppViewContainer"] > section {{ padding-top: 0 !important; }}
 h1, h2, h3 {{ color: {INK}; letter-spacing: -0.01em; }}
 .mono, .gs-mono {{ font-family: 'IBM Plex Mono', ui-monospace, monospace; }}
 
+/* Native widgets must share the cards' light palette even with a saved dark browser theme. */
+.stApp [data-testid="stWidgetLabel"], .stApp [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stRadio"] label, .stApp [data-testid="stCheckbox"] label {{ color: {INK}; }}
+.stApp [data-testid="stCaptionContainer"], .stApp [data-testid="stCaptionContainer"] p,
+.stApp [data-testid="stSliderTickBar"] {{ color: {MUTED}; }}
+.stApp [data-testid="stCaptionContainer"] {{ opacity: 1; }}
+.stApp [data-baseweb="input"], .stApp [data-baseweb="base-input"],
+.stApp [data-baseweb="textarea"], .stApp [data-baseweb="select"] > div,
+.stApp [data-testid="stNumberInputContainer"], .stApp [data-testid="stTextInputRootElement"],
+.stApp [data-testid="stSelectbox"] [role="group"] {{
+  background: {SURFACE}; color: {INK}; border-color: {WIDGET_LINE}; }}
+.stApp input:not([type="radio"]):not([type="checkbox"]), .stApp textarea,
+.stApp [data-baseweb="select"] [role="combobox"], .stApp [data-baseweb="select"] span {{
+  background-color: {SURFACE}; color: {INK}; -webkit-text-fill-color: {INK}; caret-color: {TEAL}; }}
+.stApp input::placeholder, .stApp textarea::placeholder {{ color: {MUTED}; opacity: 1; }}
+.stApp [data-baseweb="input"]:focus-within, .stApp [data-baseweb="textarea"]:focus-within,
+.stApp [data-baseweb="select"] > div:focus-within, .stApp [data-testid="stNumberInputContainer"]:focus-within,
+.stApp [data-testid="stTextInputRootElement"]:focus-within,
+.stApp [data-testid="stSelectbox"] [role="group"]:focus-within {{ border-color: {TEAL}; box-shadow: 0 0 0 1px {TEAL}; }}
+.stApp [data-baseweb="select"] svg {{ color: {MUTED}; }}
+.stApp [data-testid="stSelectbox"] button {{ background: {SURFACE}; color: {INK}; }}
+.stApp [data-testid="stNumberInput"] button {{ background: #eef2ef; color: {INK}; border-color: {WIDGET_LINE}; }}
+.stApp [data-testid="stNumberInput"] button:hover {{ background: #deebe5; color: {TEAL}; }}
+.stApp [data-testid="stButton"] button, .stApp [data-testid="stDownloadButton"] button {{
+  background: {SURFACE}; color: {INK}; border: 1px solid {WIDGET_LINE}; border-radius: 7px; font-weight: 600; }}
+.stApp [data-testid="stButton"] button:hover, .stApp [data-testid="stDownloadButton"] button:hover {{
+  background: #e7f4ef; color: #0b5f59; border-color: {TEAL}; }}
+.stApp button[data-testid="stBaseButton-primary"],
+.stApp button[data-testid="stBaseButton-primaryFormSubmit"] {{
+  background: {TEAL}; color: {SURFACE}; border-color: {TEAL}; }}
+.stApp button[data-testid="stBaseButton-primary"]:hover,
+.stApp button[data-testid="stBaseButton-primaryFormSubmit"]:hover {{
+  background: #0b5f59; color: {SURFACE}; border-color: #0b5f59; }}
+.stApp [data-testid="stButton"] button:disabled, .stApp [data-testid="stDownloadButton"] button:disabled {{
+  background: #eef0ec; color: {MUTED}; border-color: #c5cec7; opacity: 1; }}
+.stApp button:focus-visible, .stApp summary:focus-visible {{ outline: 3px solid {TEAL}; outline-offset: 3px; }}
+.stApp [data-testid="stExpander"] details {{ background: {SURFACE}; color: {INK}; border-color: {WIDGET_LINE}; }}
+.stApp [data-testid="stExpander"] summary {{ color: {INK}; }}
+.stApp [data-testid="stExpander"] summary:hover {{ background: #eef5f1; color: #0b5f59; }}
+.stApp [data-testid="stExpanderDetails"] {{ background: {SURFACE}; color: {INK}; }}
+.stApp [data-testid="stTable"] table {{ background: {SURFACE}; color: {INK}; }}
+.stApp [data-testid="stTable"] th {{ background: #e8eeeb; color: {INK}; }}
+.stApp [data-testid="stTable"] td, .stApp [data-testid="stTable"] th {{ border-color: {LINE}; }}
+.stApp [data-testid="stMarkdownContainer"] :not(pre) > code {{ background: #e7ece9; color: #153d3a; }}
+.stApp [data-testid="stCode"] pre, .stApp [data-testid="stCode"] code,
+.stApp [data-testid="stCodeBlock"] pre, .stApp [data-testid="stCodeBlock"] code {{
+  background: {NAVY}; color: {CODE_TEXT}; }}
+.stApp [data-testid="stCode"] code span, .stApp [data-testid="stCodeBlock"] code span {{ color: inherit; }}
+
+/* Dropdowns and chart tooltips render in portals outside the app surface. */
+[data-baseweb="popover"] [role="listbox"], [data-baseweb="menu"], [role="listbox"],
+[data-testid="stSelectboxVirtualDropdown"] {{
+  background: {SURFACE}; color: {INK}; border-color: {WIDGET_LINE}; color-scheme: light; }}
+[data-baseweb="popover"] [role="option"], [role="listbox"] [role="option"] {{ background: {SURFACE}; color: {INK}; }}
+[data-baseweb="popover"] [role="option"]:hover, [role="listbox"] [aria-selected="true"],
+[role="listbox"] [role="option"][data-hovered] [data-item-hl],
+[role="listbox"] [role="option"][data-focused] [data-item-hl] {{
+  background: #e7f4ef; color: #0b5f59; }}
+[data-baseweb="popover"] [role="option"] *, [role="listbox"] [role="option"] * {{ color: inherit; }}
+#vg-tooltip-element, .vg-tooltip {{ background: {SURFACE} !important; color: {INK} !important;
+  border: 1px solid {WIDGET_LINE} !important; border-radius: 6px; box-shadow: 0 3px 14px #17232d26; }}
+#vg-tooltip-element table, #vg-tooltip-element th, #vg-tooltip-element td,
+.vg-tooltip table, .vg-tooltip th, .vg-tooltip td {{ background: {SURFACE} !important; color: {INK} !important; }}
+#vg-tooltip-element td.key, .vg-tooltip td.key {{ color: {MUTED} !important; }}
+
 /* top bar: full-bleed navy band without changing the layout width */
 .st-key-topbar {{ background: {NAVY}; box-shadow: 0 0 0 100vmax {NAVY}; clip-path: inset(-100vmax -100vmax -14px -100vmax);
-  padding: 12px 0; margin-bottom: 20px; }}
+  color: #f8fafc; padding: 12px 0; margin-bottom: 20px; }}
 .st-key-topbar [data-testid="stHorizontalBlock"] {{ align-items: center; }}
 .gs-brand {{ color: #fff; font-weight: 700; font-size: 1.15rem; display: flex; gap: 8px; align-items: center; white-space: nowrap; }}
 .gs-chips {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
@@ -64,11 +136,12 @@ h1, h2, h3 {{ color: {INK}; letter-spacing: -0.01em; }}
 .st-key-ops_ctrl [data-testid="stRadioOption"][data-selected="true"] {{ background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }}
 .st-key-inv_method [data-testid="stRadioOption"][data-selected="true"] p,
 .st-key-ops_ctrl [data-testid="stRadioOption"][data-selected="true"] p {{ color: {INK}; font-weight: 600; }}
-.st-key-run_agent button {{ background: {MINT}; color: {NAVY}; border: 0; font-weight: 600; }}
-.st-key-run_agent button:hover {{ background: #99f6e4; color: {NAVY}; }}
+.st-key-run_agent [data-testid="stButton"] button {{ background: {MINT}; color: {NAVY}; border: 0; font-weight: 600; }}
+.st-key-run_agent [data-testid="stButton"] button:hover {{ background: #99f6e4; color: {NAVY}; }}
+.st-key-topbar button:focus-visible {{ outline-color: {MINT}; }}
 
 /* cards: any container whose key starts with card */
-div[class*="st-key-card"] {{ background: #fff; border: 1px solid {LINE}; border-radius: 10px; padding: 14px 16px 20px; }}
+div[class*="st-key-card"] {{ background: {SURFACE}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px; padding: 14px 16px 20px; }}
 div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ margin-bottom: 0; }}
 .gs-table, .gs-table th, .gs-table td {{ border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; }}
 .gs-table {{ border: 0 !important; margin: 0; }} .gs-table tr {{ background: transparent !important; }}
@@ -135,6 +208,7 @@ div[class*="st-key-card"] [data-testid="stMarkdownContainer"] p:last-child {{ ma
 .gs-stack {{ flex-shrink: 0; }}
 .gs-code {{ max-width: 100%; overflow-wrap: anywhere; white-space: normal; }}
 .gs-kpi-grid, .gs-stage-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 12px; }}
+.gs-preview-metrics {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .gs-kpi, .gs-step {{ min-width: 0; box-sizing: border-box; }}
 .gs-kpi .v {{ font-size: clamp(1.15rem, 1.5vw, 1.55rem); overflow-wrap: anywhere; }}
 .gs-step .h, .gs-why .w {{ flex-wrap: wrap; gap: 4px 8px; }}

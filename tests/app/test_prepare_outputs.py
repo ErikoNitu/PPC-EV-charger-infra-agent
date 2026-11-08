@@ -79,7 +79,7 @@ def test_main_stops_without_model_and_writes_nothing(tmp_path, monkeypatch, caps
     assert calls == []
     assert not (tmp_path / "outputs").exists()
     err = capsys.readouterr().err
-    assert "make train && make eval" in err and "Nothing was written" in err
+    assert "make train" in err and "make app" in err and "Nothing was written" in err
 
 
 def test_main_real_data_with_model_runs_real_pipeline(tmp_path, monkeypatch):
