@@ -44,7 +44,12 @@ def build_features(site_hourly: pd.DataFrame, weather: pd.DataFrame | None, site
         f["lag_168h"] = s.reindex(f.ts - pd.Timedelta(hours=168)).to_numpy()
         same = np.vstack([s.reindex(f.ts - pd.Timedelta(days=d)).to_numpy() for d in range(1, 8)])
         with np.errstate(all="ignore"):
-            f["mean_same_hour_7d"] = np.nanmean(same, axis=0) if np.isfinite(same).any() else np.nan
+            if np.isfinite(same).any():
+                counts = (~np.isnan(same)).sum(axis=0)
+                f["mean_same_hour_7d"] = np.divide(np.nansum(same, axis=0), counts,
+                                                  out=np.full(len(f), np.nan), where=counts > 0)
+            else:
+                f["mean_same_hour_7d"] = np.nan
         recent = s[s.index >= start - pd.Timedelta(hours=24)]
         f["recent_24h_mean"] = recent.mean() if len(recent) else np.nan
         f["temp_c"] = wx.temp_c.reindex(f.ts).to_numpy() if wx is not None else np.nan

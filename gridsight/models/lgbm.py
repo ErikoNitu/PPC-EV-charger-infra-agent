@@ -107,9 +107,20 @@ class LGBMQuantile:
                              "driver": self.version, "detail": f"{self.description} Top feature: {top}."})
 
 
-def as_run_model(model: LGBMQuantile):
-    """Adapter for gridsight.run.run(model=...): model(sh, sites, ts) -> forecast."""
+def as_run_model(model: LGBMQuantile, *, time_offset=pd.Timedelta(0)):
+    """Adapt a trained model while retaining its source calendar for transferred data.
+
+    ``sh`` and requested timestamps use the replay clock. The model's weather
+    history must already use the original source clock, as initialized by the
+    real-data loader. Predictions are returned on the requested replay clock.
+    """
+    offset = pd.Timedelta(time_offset)
+    if pd.isna(offset):
+        raise ValueError("forecast time offset must be finite")
+
     def _call(sh: pd.DataFrame, sites: list[str], ts: pd.DatetimeIndex) -> pd.DataFrame:
-        model.update_history(sh, model._weather)
-        return model.predict(sites, ts[0], len(ts))
+        history = sh.assign(ts=sh.ts - offset) if offset else sh
+        model.update_history(history, model._weather)
+        forecast = model.predict(sites, ts[0] - offset, len(ts))
+        return forecast.assign(ts=forecast.ts + offset) if offset else forecast
     return _call

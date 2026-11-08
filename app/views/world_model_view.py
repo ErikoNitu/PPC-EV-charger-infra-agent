@@ -10,7 +10,8 @@ import pandas as pd
 import streamlit as st
 
 from app import world_model
-from app.theme import BLUE, RED, TEAL
+from app.charts import style_chart
+from app.theme import BLUE, RED, TEAL, kpi, md
 from app.views import Ctx
 
 _RESULT_KEY = "_world_model_preview"
@@ -136,17 +137,39 @@ def _chart(frame: pd.DataFrame, field: str, title: str, limits=()) -> alt.Chart:
     long = frame.melt(id_vars=[c for c in frame if c not in fields], value_vars=fields,
                       var_name="source", value_name="value")
     long["source"] = long.source.map({field: "World model", f"actual_{field}": "Physics"})
+    sources = ["World model", "Physics"] if len(fields) > 1 else ["World model"]
     lines = alt.Chart(long).mark_line().encode(
         x=x, y=alt.Y("value:Q", title=title, scale=alt.Scale(zero=False)),
         color=alt.Color("candidate:N", title="Charging cap", scale=alt.Scale(range=[TEAL, BLUE])),
         strokeDash=alt.StrokeDash("source:N", title=None,
-                                 scale=alt.Scale(domain=["World model", "Physics"], range=[[1, 0], [5, 3]])),
+                                 scale=alt.Scale(domain=sources, range=[[1, 0], [5, 3]][:len(sources)])),
         tooltip=["candidate:N", "source:N", alt.Tooltip("value:Q", title=title, format=".4f")])
     if limits:
         rules = alt.Chart(pd.DataFrame({"limit": list(limits)})).mark_rule(color=RED, strokeDash=[3, 3]).encode(
             y="limit:Q")
         lines += rules
-    return lines.properties(height=180).configure_view(strokeWidth=0).configure_legend(orient="top")
+    return style_chart(lines, 210)
+
+
+def _scenario_cards(model, summary: pd.DataFrame, session_mode: bool) -> None:
+    """Keep the comparison readable without horizontally scrolling a wide metrics table."""
+    limits = model.metadata["grid_limits"]
+    columns = st.columns(2, gap="medium")
+    for column, (_, row) in zip(columns, summary.iterrows()):
+        with column:
+            st.markdown(f"**Scenario {row.scenario} · {row.cap_kw:g} kW cap**")
+            outstanding = float(row.unmet_departure_kwh if session_mode else row.remaining_kwh)
+            items = [
+                ("Delivered in preview", f"{row.delivered_kwh:.1f} kWh", "Proxy energy" if session_mode else "Energy delivered", ""),
+                ("Unmet at departure" if session_mode else "Remaining energy", f"{outstanding:.1f} kWh",
+                 f"{row.pending_kwh:.1f} kWh pending beyond preview" if session_mode else "At the end of the preview",
+                 "bad" if outstanding > 1e-6 else "good"),
+                ("Peak grid loading", f"{row.peak_loading_pct:.1f}%", f"Limit: {limits['max_loading_pct']:g}%",
+                 "bad" if row.peak_loading_pct > limits["max_loading_pct"] else "good"),
+                ("Minimum voltage", f"{row.min_voltage_pu:.3f} p.u.", "See the chart for both voltage limits",
+                 "bad" if row.min_voltage_pu < limits["voltage_pu"][0] else ""),
+            ]
+            md('<div class="gs-kpi-grid gs-preview-metrics">' + "".join(kpi(*item) for item in items) + "</div>")
 
 
 def _results(model, result: dict) -> None:
@@ -186,7 +209,9 @@ def _results(model, result: dict) -> None:
         labels["voltage_violation_hours"] = "Intervals with voltage violations (h)"
         st.caption("Grid loading and voltage use the peak charging power within each 15-minute interval. "
                    "Violation hours count whole intervals containing violations; energy accounting follows exact arrival and departure times.")
-    st.dataframe(summary, hide_index=True, width="stretch", column_config=labels)
+    _scenario_cards(model, summary, session_mode)
+    with st.expander("Detailed comparison and verification metrics"):
+        st.dataframe(summary, hide_index=True, width="stretch", column_config=labels)
     left, right = st.columns(2)
     limits = model.metadata["grid_limits"]
     with left:
@@ -199,9 +224,9 @@ def _results(model, result: dict) -> None:
     st.altair_chart(_chart(frame, "remaining_kwh", energy_label), width="stretch", theme=None)
     left, right = st.columns(2)
     left.download_button("Download preview CSV", frame.to_csv(index=False), "world_model_preview.csv", "text/csv",
-                         key="wm_download_rollouts")
+                         key="wm_download_rollouts", width="stretch")
     right.download_button("Download comparison CSV", summary.to_csv(index=False), "world_model_comparison.csv",
-                          "text/csv", key="wm_download_summary")
+                          "text/csv", key="wm_download_summary", width="stretch")
     if session_mode:
         st.markdown("**Predicted arrivals and departures**")
         st.caption("Unmet proxy energy counts vehicles that depart during the preview with energy outstanding. "
@@ -221,9 +246,9 @@ def _results(model, result: dict) -> None:
             "status": "Outcome", "source": "Scenario source"})
         left, right = st.columns(2)
         left.download_button("Download vehicle outcomes CSV", outcomes.to_csv(index=False),
-                             "world_model_vehicle_outcomes.csv", "text/csv", key="wm_download_sessions")
+                             "world_model_vehicle_outcomes.csv", "text/csv", key="wm_download_sessions", width="stretch")
         right.download_button("Download shared arrival scenario CSV", result["generated_sessions"].to_csv(index=False),
-                              "world_model_arrivals.csv", "text/csv", key="wm_download_arrivals")
+                              "world_model_arrivals.csv", "text/csv", key="wm_download_arrivals", width="stretch")
 
 
 def render(ctx: Ctx) -> None:
@@ -273,13 +298,15 @@ def render(ctx: Ctx) -> None:
             bounded = min(maximum_horizon, max(0.25, st.session_state[horizon_key]))
             if bounded != st.session_state[horizon_key]:
                 st.session_state[horizon_key] = bounded
-        left, right = st.columns(2)
         initial = 0.0
-        with left:
-            if sessions is None:
+        if sessions is None:
+            left, horizon_container = st.columns(2)
+            with left:
                 initial = st.number_input("Energy queued at start (kWh)", min_value=0.0, value=120.0, step=5.0,
                                           key="wm_energy")
-        with right:
+        else:
+            horizon_container = st.container()
+        with horizon_container:
             horizon = st.number_input("Horizon (hours)", min_value=0.25, max_value=maximum_horizon,
                                       value=min(8.0 if sessions is None else 24.0, maximum_horizon),
                                       step=0.25, key=horizon_key)
@@ -336,7 +363,7 @@ def render(ctx: Ctx) -> None:
         if result is not None and result["fingerprint"] != fingerprint:
             st.session_state.pop(_RESULT_KEY)
             result = None
-        if st.button("Compare charging caps", type="primary", key="wm_compare"):
+        if st.button("Compare charging caps", type="primary", key="wm_compare", width="stretch"):
             try:
                 if sessions is None:
                     rollouts, summary = world_model.compare_caps(model, initial_kwh=initial, base_kw=base,

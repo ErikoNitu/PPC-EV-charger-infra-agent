@@ -8,10 +8,11 @@ from __future__ import annotations
 import altair as alt
 import pandas as pd
 
-from app.theme import AMBER, INK, MUTED, RED, TEAL
+from app.theme import AMBER, BLUE, INK, RED, SLATE, TEAL
 
-AXIS = dict(labelColor=MUTED, titleColor=MUTED, gridColor="#eef0ec", domainColor="#d8dbd5", tickColor="#d8dbd5",
-            labelFont="IBM Plex Mono", titleFont="IBM Plex Sans", labelFontSize=11)
+CHART_BACKGROUND = "#ffffff"
+AXIS = dict(labelColor=INK, titleColor=INK, gridColor="#eef0ec", domainColor="#d8dbd5", tickColor="#d8dbd5",
+            labelFont="IBM Plex Mono", titleFont="IBM Plex Sans", labelFontSize=11, titleFontSize=12)
 X_TIME = alt.X("ts:T", title=None, axis=alt.Axis(format="%H:%M", **AXIS))
 
 
@@ -23,9 +24,29 @@ def _utc(df: pd.DataFrame, *cols: str) -> pd.DataFrame:
     return df
 
 
-def _style(chart: alt.Chart, height: int) -> alt.Chart:
-    return (chart.properties(height=height, background="#ffffff").configure_view(strokeWidth=0)
-            .configure_legend(orient="top", labelColor=INK, labelFont="IBM Plex Sans", title=None, symbolSize=80))
+def style_chart(chart: alt.Chart, height: int) -> alt.Chart:
+    """Keep plot surfaces and text readable even under an inherited dark theme.
+
+    Streamlit callers disable its chart theme, so the spec supplies its own light
+    surface, including automatically generated axes and the HTML tooltip theme.
+    Two legend columns keep long operations legends out of the chart's side margin.
+    """
+    metadata = dict(chart.usermeta) if isinstance(chart.usermeta, dict) else {}
+    embed = dict(metadata.get("embedOptions", {}))
+    embed["theme"] = None  # prevent a global Altair dark preset re-theming the embed
+    tooltip = embed.get("tooltip", {})
+    if tooltip is not False:
+        embed["tooltip"] = {**(tooltip if isinstance(tooltip, dict) else {}), "theme": "light"}
+    metadata["embedOptions"] = embed
+    return (chart.properties(height=height, background=CHART_BACKGROUND, usermeta=metadata)
+            .configure_view(fill=CHART_BACKGROUND, strokeWidth=0)
+            .configure_axis(**AXIS)
+            .configure_legend(orient="top", direction="horizontal", columns=2, columnPadding=10, rowPadding=4,
+                              labelColor=INK, titleColor=INK, labelFont="IBM Plex Sans", titleFont="IBM Plex Sans",
+                              labelFontSize=11, titleFontSize=12, labelLimit=130, symbolSize=80)
+            .configure_title(color=INK, font="IBM Plex Sans", fontSize=14)
+            .configure_text(color=INK, font="IBM Plex Sans")
+            .configure_header(labelColor=INK, titleColor=INK, labelFont="IBM Plex Sans", titleFont="IBM Plex Sans"))
 
 
 def hub_power(ts: pd.DataFrame, controller: str) -> alt.Chart:
@@ -40,7 +61,7 @@ def hub_power(ts: pd.DataFrame, controller: str) -> alt.Chart:
     long["series"] = long.series.map({f"{controller}_kw": names[controller], f"{other}_kw": names[other],
                                       "cap_kw": "Hub cap from headroom", "pv_kw": "PV forecast"})
     order = [names[controller], names[other], "PV forecast", "Hub cap from headroom"]
-    color = alt.Color("series:N", scale=alt.Scale(domain=order, range=[TEAL, "#9aa3ad", AMBER, RED]),
+    color = alt.Color("series:N", scale=alt.Scale(domain=order, range=[TEAL, SLATE, AMBER, RED]),
                       legend=alt.Legend(orient="top", title=None))
     dash = alt.StrokeDash("series:N", scale=alt.Scale(domain=order, range=[[1, 0], [5, 4], [1, 0], [2, 3]]),
                           legend=None)
@@ -48,7 +69,7 @@ def hub_power(ts: pd.DataFrame, controller: str) -> alt.Chart:
     lines = alt.Chart(long).mark_line(interpolate="monotone").encode(
         X_TIME, y, color=color, strokeDash=dash, strokeWidth=width,
         tooltip=[alt.Tooltip("ts:T", format="%H:%M"), "series:N", alt.Tooltip("kW:Q", format=".1f")])
-    return _style(pv + lines, 230)
+    return style_chart(pv + lines, 230)
 
 
 def transformer_loading(ts: pd.DataFrame, controller: str) -> alt.Chart:
@@ -59,11 +80,11 @@ def transformer_loading(ts: pd.DataFrame, controller: str) -> alt.Chart:
     y = alt.Y("pct:Q", title="% of rating", axis=alt.Axis(**AXIS),
               scale=alt.Scale(domain=[0, max(110.0, float(long.pct.max()) + 5)]))
     lines = alt.Chart(long).mark_line(interpolate="monotone").encode(
-        X_TIME, y, color=alt.Color("series:N", scale=alt.Scale(domain=["Base load + hub", "Base load"],
-                                                                range=[INK, "#b8bec6"])),
+        X_TIME, y, color=alt.Color("series:N", legend=alt.Legend(title=None),
+                                 scale=alt.Scale(domain=["Base load + hub", "Base load"], range=[INK, SLATE])),
         tooltip=[alt.Tooltip("ts:T", format="%H:%M"), "series:N", alt.Tooltip("pct:Q", format=".1f")])
     limit = alt.Chart(pd.DataFrame({"pct": [100.0]})).mark_rule(color=RED, strokeWidth=1.5).encode(y=alt.Y("pct:Q"))
-    return _style(lines + limit, 190)
+    return style_chart(lines + limit, 190)
 
 
 PRICE_BINS = (80.0, 140.0)
@@ -77,7 +98,7 @@ def price_strip(ts: pd.DataFrame) -> alt.Chart:
     h["band"] = pd.cut(h.price_eur_mwh, [-1e9, lo, hi, 1e9], labels=[f"under {lo:.0f}", f"{lo:.0f} to {hi:.0f}",
                                                                       f"over {hi:.0f}"]).astype(str)
     h["row"] = "price"
-    return _style(alt.Chart(h).mark_rect(stroke="#fff", strokeWidth=1).encode(
+    return style_chart(alt.Chart(h).mark_rect(stroke="#fff", strokeWidth=1).encode(
         x=alt.X("hour:T", title=None, axis=alt.Axis(format="%H:%M", **AXIS)), x2="end:T",
         y=alt.Y("row:N", title=None, axis=None),
         color=alt.Color("band:N", title=None, legend=None, scale=alt.Scale(
@@ -97,15 +118,16 @@ def gantt(sessions: pd.DataFrame, schedule: pd.DataFrame, charger_kw: float,
     dom = None
     if day is not None:
         dom = [pd.Timestamp(d).tz_convert("UTC").tz_localize(None).isoformat() for d in day]
-    plugged = alt.Chart(s).mark_bar(color="#e5e7e3", height=14, cornerRadius=2).encode(
+    plugged = alt.Chart(s).mark_bar(color="#eef0ec", stroke=SLATE, strokeWidth=0.8, height=14, cornerRadius=2).encode(
         x=alt.X("connect_ts:T", title=None, axis=alt.Axis(format="%H:%M", **AXIS),
                 scale=alt.Scale(domain=dom) if dom else alt.Undefined), x2="disconnect_ts:T",
-        y=alt.Y("charger:N", title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220, labelFont="IBM Plex Mono",
-                                                      labelColor=MUTED, labelFontSize=11, domainColor="#d8dbd5",
+        y=alt.Y("charger:N", title=None, axis=alt.Axis(labelOverlap=False, labelLimit=150, labelFont="IBM Plex Mono",
+                                                      labelColor=INK, labelFontSize=11, domainColor="#d8dbd5",
                                                       tickColor="#d8dbd5")),
-        tooltip=[alt.Tooltip("connect_ts:T", format="%H:%M", title="plugged in"),
+        tooltip=[alt.Tooltip("station_id:N", title="Charger"),
+                 alt.Tooltip("connect_ts:T", format="%H:%M", title="plugged in"),
                  alt.Tooltip("disconnect_ts:T", format="%H:%M", title="leaves"),
-                 alt.Tooltip("kwh_requested:Q", format=".1f", title="kWh needed"),
+                 alt.Tooltip("kwh_requested:Q", format=".1f", title="Replayed energy target (kWh)"),
                  alt.Tooltip(f"{delivered}:Q", format=".1f", title=f"kWh delivered ({controller})")])
     p = schedule[schedule.power_kw > 1e-6].copy()
     p["charger"] = p.charger_id.map(charger_label)
@@ -113,16 +135,17 @@ def gantt(sessions: pd.DataFrame, schedule: pd.DataFrame, charger_kw: float,
     p["mode"] = (p.power_kw >= 0.98 * charger_kw).map({True: "Full power", False: "Throttled"})
     power = alt.Chart(p).mark_bar(height=14).encode(
         x="ts:T", x2="end:T", y="charger:N",
-        color=alt.Color("mode:N", legend=alt.Legend(orient="right", title=None),
-                        scale=alt.Scale(domain=["Full power", "Throttled"], range=[TEAL, "#7cc4b5"])),
-        tooltip=[alt.Tooltip("ts:T", format="%H:%M"), alt.Tooltip("power_kw:Q", format=".2f"), "binding_constraint:N"])
+        color=alt.Color("mode:N", legend=alt.Legend(title=None),
+                        scale=alt.Scale(domain=["Full power", "Throttled"], range=[TEAL, BLUE])),
+        tooltip=[alt.Tooltip("charger_id:N", title="Charger"), alt.Tooltip("ts:T", format="%H:%M"),
+                 alt.Tooltip("power_kw:Q", format=".2f"), "binding_constraint:N"])
     short = s[s[delivered] < s.kwh_requested - 0.01]
     layers = plugged + power
     if len(short):
         layers += alt.Chart(short).mark_bar(height=16, fillOpacity=0, stroke=RED, strokeWidth=1.5).encode(
             x="connect_ts:T", x2="disconnect_ts:T", y="charger:N")
     n = len(set(s.charger) | set(p.charger))
-    return _style(layers, max(120, 30 * n))
+    return style_chart(layers, max(120, 30 * n))
 
 
 def charger_label(station_id: str) -> str:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -54,7 +55,7 @@ from gridsight.synthetic.generate import generate
 
 DEFAULT_MODEL_DIR = Path("outputs/model_a/model")
 REAL_REPORT_NOTE = ("Real-data run: Palo Alto charging history transplanted to the Bucharest hub (no public Romanian "
-                    "session data), Bucharest OPCOM prices, PVGIS solar, OSM POIs and stations. Transformer positions "
+                    "session data), available OPCOM prices or a flagged flat-price fallback, PVGIS solar, OSM POIs and stations. Transformer positions "
                     "are real OSM where one is near a cell (else assumed); ratings, base load and topology are ASSUMED. "
                     "See the data notes below.")
 REAL_INVEST_NOTE = ("Bucharest cells from OpenStreetMap POIs, roads and charging stations. Demand per cell is the "
@@ -90,14 +91,34 @@ def run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
 
 
 def publish_outputs(stage: Path, out: Path) -> None:
-    """Publish a completed bundle, removing obsolete pipeline files but retaining unrelated artifacts."""
+    """Publish a bundle, restoring the previous files if publication fails.
+
+    Keep unrelated models and human audit history. The run metadata is written
+    last; backing up every affected file also protects against failures between
+    the individual file replacements or while removing obsolete run outputs.
+    """
     out.mkdir(parents=True, exist_ok=True)
     generated = {p.name for p in stage.iterdir()}
-    for name in sorted(generated - {"run_meta.json"}):
-        (stage / name).replace(out / name)
-    for name in RUN_OUTPUTS - generated:
-        (out / name).unlink(missing_ok=True)
-    (stage / "run_meta.json").replace(out / "run_meta.json")
+    affected = generated | RUN_OUTPUTS
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-rollback-", dir=out.parent) as tmp:
+        backup = Path(tmp)
+        previous = {name for name in affected if (out / name).exists()}
+        # A backup failure happens before any published file is changed.
+        for name in previous:
+            shutil.copy2(out / name, backup / name)
+        try:
+            for name in sorted(generated - {"run_meta.json"}):
+                (stage / name).replace(out / name)
+            for name in RUN_OUTPUTS - generated:
+                (out / name).unlink(missing_ok=True)
+            (stage / "run_meta.json").replace(out / "run_meta.json")
+        except BaseException:
+            for name in affected:
+                if name in previous:
+                    (backup / name).replace(out / name)
+                else:
+                    (out / name).unlink(missing_ok=True)
+            raise
 
 
 def _run(city: str, date: str, out_dir: str | Path = "outputs", seed: int = 42,
@@ -379,7 +400,7 @@ def _report_sections(notes: list[str], ops_res) -> list[str]:
 
 
 def _load_model(model_dir: str | Path, data: dict, explainer):
-    """Trained Model A (from `make train`) with the transplanted history; None when it is not there."""
+    """Load Model A and keep its source feature clock while mapping output times to the replay."""
     from gridsight.explain.shap_explainer import LGBMExplainer
     from gridsight.models.lgbm import LGBMQuantile, as_run_model
 
@@ -387,8 +408,20 @@ def _load_model(model_dir: str | Path, data: dict, explainer):
         return None, explainer, (f"model: no trained Model A in {model_dir} (run `make train SOURCE=...`); "
                                  "hour-of-week baseline used")
     m = LGBMQuantile.load(model_dir)
-    m.update_history(data["site_hourly"], data.get("weather"))
-    return as_run_model(m), explainer or LGBMExplainer(m), f"model: {m.version} loaded from {model_dir}"
+    offset = pd.Timedelta(getattr(data.get("ops"), "offset", pd.Timedelta(0)))
+    if pd.isna(offset):
+        raise ValueError("real-data replay needs a finite source time offset")
+    history, weather = data["site_hourly"], data.get("weather")
+    if offset:
+        history = history.assign(ts=history.ts - offset)
+        if weather is not None:
+            weather = weather.assign(ts=weather.ts - offset)
+    m.update_history(history, weather)
+    note = f"model: {m.version} loaded from {model_dir}"
+    if offset:
+        note += ("; forecast and SHAP features use the original source UTC calendar; "
+                 f"output timestamps are shifted by {offset} for the replay")
+    return as_run_model(m, time_offset=offset), explainer or LGBMExplainer(m, time_offset=offset), note
 
 
 def main() -> None:

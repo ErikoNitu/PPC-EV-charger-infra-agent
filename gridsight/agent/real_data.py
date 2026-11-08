@@ -7,8 +7,8 @@ What is real and what is not (every run states this in its alerts and reports):
   TRANSPLANTED No public Romanian session data exists, so the operations hub replays a Palo Alto site.
                Its history is shifted by whole weeks plus the time-zone difference so that weekday and
                local wall-clock hour match the run date in Bucharest. The analogue day is the latest
-               same-weekday date not after the end of the validation split, so the forecast is out of
-               sample for Model A (fit on train rows only) and never touches the test split.
+               same-weekday date whose translated source window ends within the validation split.
+               Model A is fit on train rows only; no held-out charging outcomes are loaded here.
   REAL/ASSUMED The distribution grid (GRI-58): transformer positions come from OSM power=transformer|substation
                where one lies within 500 m of a candidate cell (REAL); other cells get one transformer per
                H3 res-7 parent (ASSUMED). Ratings (250/400/630 kVA by a fixed rule), base-load profiles and the
@@ -69,8 +69,8 @@ def shift_offset(target: pd.Timestamp, analogue: pd.Timestamp) -> pd.Timedelta:
     return dst - src
 
 
-def _read(path: Path) -> pd.DataFrame | None:
-    return pd.read_parquet(path) if path.exists() else None
+def _read(path: Path, *, filters=None) -> pd.DataFrame | None:
+    return pd.read_parquet(path, filters=filters) if path.exists() else None
 
 
 def rating_for(parent_cell: str) -> float:
@@ -163,9 +163,24 @@ def load_real_inputs(processed: str | Path, date: str, city: str = "bucharest",
 
     # --- transplant Palo Alto history to the run date ---------------------------------------
     latest = pd.Timestamp(cfg["splits"]["val"][1], tz="UTC")
+    validation_stop = latest.normalize() + pd.Timedelta(days=1)
     analogue = analogue_day(hour, latest)
     offset = shift_offset(hour, analogue)
-    sh = pd.read_parquet(need[0])
+    raw_issue = hour - offset
+    original_analogue = analogue
+    # A midnight-UTC run is translated by the local-time-zone difference. Its
+    # actual source window can therefore extend into the next UTC calendar day,
+    # even when analogue_day itself is on the last validation date.
+    while raw_issue + pd.Timedelta(days=1) > validation_stop:
+        analogue -= pd.Timedelta(weeks=1)
+        offset = shift_offset(hour, analogue)
+        raw_issue = hour - offset
+    if analogue != original_analogue:
+        notes.append(f"source boundary: analogue moved from {original_analogue.date()} to {analogue.date()} "
+                     "to keep the whole translated run day inside training/validation data")
+    # Apply row predicates before Arrow materializes pandas frames: filtering a
+    # full history afterward would already read the forbidden held-out partition.
+    sh = pd.read_parquet(need[0], filters=[("ts", "<", raw_issue)])
     sh = sh.assign(ts=sh.ts + offset)
     sh = sh[sh.ts < hour].reset_index(drop=True)
     last = sh.groupby("site_id").ts.max()
@@ -173,14 +188,17 @@ def load_real_inputs(processed: str | Path, date: str, city: str = "bucharest",
     if closed:
         sh = sh[~sh.site_id.isin(closed)].reset_index(drop=True)
         notes.append(f"inactive sites dropped (no data in the {INACTIVE_DAYS} days before the run): {', '.join(closed)}")
-    wx = _read(d / "palo_alto" / "weather.parquet")
+    weather_stop = min(raw_issue + pd.Timedelta(days=2), validation_stop)
+    wx = _read(d / "palo_alto" / "weather.parquet", filters=[("ts", "<", weather_stop)])
     if wx is not None:
         wx = wx.assign(ts=wx.ts + offset)
         wx = wx[wx.ts < hour + pd.Timedelta(days=2)].reset_index(drop=True)
-    sess = pd.read_parquet(need[1])
-    day = sess[(sess.site_id == HUB_SITE) & (sess.connect_ts + offset >= hour)
-               & (sess.connect_ts + offset < hour + pd.Timedelta(days=1))]
+    day = pd.read_parquet(need[1], filters=[("site_id", "==", HUB_SITE), ("connect_ts", ">=", raw_issue),
+                                          ("connect_ts", "<", raw_issue + pd.Timedelta(days=1)),
+                                          ("disconnect_ts", "<", validation_stop)])
     day = day.assign(connect_ts=day.connect_ts + offset, disconnect_ts=day.disconnect_ts + offset).reset_index(drop=True)
+    notes.append(f"source boundary: session outcomes must end before {validation_stop.isoformat()}; "
+                 "sessions crossing that cutoff are excluded before loading")
     notes.append(f"transplanted: hub replays Palo Alto site {HUB_SITE} on {analogue.date()} "
                  f"({len(day)} sessions), shifted by {offset} to {hour.date()} Bucharest time")
 

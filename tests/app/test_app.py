@@ -241,6 +241,109 @@ def test_operations_view_compares_lp_with_uncontrolled(sa, tmp_path, monkeypatch
     assert not at.exception and "€2.50" in _html(at)
 
 
+@pytest.mark.parametrize("mapped,expected", [(False, "grid: assumed positions and ratings"),
+                                            (True, "grid: 1/2 OSM positions")])
+def test_real_run_badge_matches_transformer_position_sources(sa, tmp_path, monkeypatch, mapped, expected):
+    out = tmp_path / "position-provenance"
+    out.mkdir()
+    (out / "run_meta.json").write_text(json.dumps({"mode": "real", "city": "bucharest", "date": "2025-06-12"}))
+    pd.DataFrame({"h3_id": [C1, C2], "transformer_id": ["T0", "T1"], "rated_kva": 400.0,
+                  "transformer_source": ["osm" if mapped else "assumed", "assumed"]}).to_csv(
+        out / "grid_zones.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _run()
+    assert not at.exception and not at.error
+    assert expected in _html(at)
+
+
+def test_operations_labels_flat_prices_and_historical_energy_proxy(sa, tmp_path, monkeypatch):
+    out = tmp_path / "ops-provenance"
+    out.mkdir()
+    _ops_outputs(out)
+    (out / "run_meta.json").write_text(json.dumps({
+        "mode": "real", "city": "bucharest", "date": "2025-06-12",
+        "notes": ["prices: no OPCOM prices cover 2025-06-12; flat 110 EUR/MWh used"],
+    }))
+    pd.DataFrame({"entity_id": ["pa_hub"], "ts": ["2025-06-12T09:00:00Z"], "p10": [10.0],
+                  "p50": [15.0], "p90": [20.0], "model_version": ["example"]}).to_csv(
+        out / "forecast.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert not at.exception and not at.error
+    page = _html(at)
+    assert "Flat price fallback (assumed)" in page and "OPCOM PZU" not in page
+    assert "Replay targets fully met" in page and "Historical delivered-energy target: 20 kWh" in page
+    assert "actually needed" not in page
+    assert any("delivered energy as a proxy" in caption.value for caption in at.caption)
+    at.radio(key="nav").set_value("Investment").run()
+    assert not at.exception and not at.error
+    assert "Flat price fallback (assumed)" in at.number_input(key="ecost").proto.help
+
+
+def test_synthetic_operations_price_is_not_labeled_as_opcom(sa, tmp_path, monkeypatch):
+    out = tmp_path / "synthetic-ops"
+    out.mkdir()
+    _ops_outputs(out)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert not at.exception and not at.error
+    assert "Synthetic price scenario" in _html(at) and "OPCOM PZU" not in _html(at)
+
+
+def test_operations_labels_full_replay_window_for_overnight_departures(sa, tmp_path, monkeypatch):
+    out = tmp_path / "overnight-ops"
+    out.mkdir()
+    _ops_outputs(out)
+    timeseries = pd.read_csv(out / "ops_timeseries.csv")
+    extra = timeseries.iloc[-1:].copy()
+    extra["ts"] = "2025-06-13 02:45:00+00:00"
+    pd.concat([timeseries, extra], ignore_index=True).to_csv(out / "ops_timeseries.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert not at.exception and not at.error
+    assert "Smart charging · session replay" in _html(at)
+    assert any("24 h of arrivals" in caption.value and "full 27 h replay" in caption.value for caption in at.caption)
+
+
+def test_operations_counts_only_positive_replay_targets(sa, tmp_path, monkeypatch):
+    out = tmp_path / "mixed-targets"
+    out.mkdir()
+    _ops_outputs(out)
+    session = pd.read_csv(out / "ops_sessions.csv")
+    sessions = pd.concat([session] * 4, ignore_index=True)
+    sessions["session_id"] = ["positive-met", "positive-unmet", "zero", "missing"]
+    sessions["kwh_requested"] = [19.8, 19.8, 0.0, np.nan]
+    sessions["kwh_lp"] = sessions["kwh_uncontrolled"] = [19.8, 0.0, 0.0, 0.0]
+    sessions.to_csv(out / "ops_sessions.csv", index=False)
+    kpis = pd.read_csv(out / "ops_kpis.csv")
+    kpis["requests_fully_met_share"] = 0.5
+    kpis.to_csv(out / "ops_kpis.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert not at.exception and not at.error
+    assert "1 of 2 sessions with positive targets" in _html(at)
+    assert "2 of 4 sessions" not in _html(at)
+
+
+@pytest.mark.parametrize("target,expected", [(0.0, "No positive replay targets"),
+                                            (np.nan, "Replay targets unavailable")])
+def test_operations_distinguishes_zero_and_missing_replay_targets(sa, tmp_path, monkeypatch, target, expected):
+    out = tmp_path / "unmeasured-targets"
+    out.mkdir()
+    _ops_outputs(out)
+    sessions = pd.read_csv(out / "ops_sessions.csv")
+    sessions["kwh_requested"] = target
+    sessions.to_csv(out / "ops_sessions.csv", index=False)
+    kpis = pd.read_csv(out / "ops_kpis.csv")
+    kpis["requests_fully_met_share"] = np.nan
+    kpis.to_csv(out / "ops_kpis.csv", index=False)
+    monkeypatch.setenv("GRIDSIGHT_OUTPUT_DIR", str(out))
+    at = _page(_run(), "Operations")
+    assert not at.exception and not at.error
+    assert expected in _html(at)
+    assert "nan MWh" not in _html(at)
+
+
 def test_agent_log_shows_stages_decisions_and_review_queue(sa, log_dir):
     at = _page(_run(), "Agent log")
     page = _html(at)
@@ -414,15 +517,61 @@ def test_operations_reports_persistent_overload(sa, tmp_path, monkeypatch):
     assert "Overload remains" in _html(at)
 
 
-def test_zero_capex_and_page_navigation_keep_investment_edits(sa):
+def test_zero_capex_and_page_navigation_keep_investment_edits(sa, monkeypatch, caplog):
+    from streamlit.elements.lib import policies
+
+    # Check fresh-process warning behavior even if another test rendered widgets first.
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
     at = _page(_run(), "Investment")
+    assert at.number_input(key="capex_AC22").value == 6500.0
+    assert at.number_input(key="horizon").value == 10
+    assert at.slider(key="budget").value == 100000
+    assert at.selectbox(key="max_sites").value == 3
+    assert at.radio(key="inv_method").value == "Portfolio (integer program)"
+    assert set(at.multiselect(key="inv_types").value) == {"AC22", "DC50"}
+    assert all(widget.proto.HasField("default") for widget in at.number_input)
+    assert at.selectbox(key="max_sites").proto.HasField("default")
     at.number_input(key="capex_AC22").set_value(0.0).run()
     assert not at.exception and not at.error
-    at.slider(key="budget").set_value(15000).run()
+    at.number_input(key="horizon").set_value(12).run()
+    at.slider(key="budget").set_value(105000).run()
+    at.selectbox(key="max_sites").set_value(2).run()
+    at.radio(key="inv_method").set_value("Greedy top-N").run()
+    at.multiselect(key="inv_types").set_value(["AC22"]).run()
     _page(at, "Map")
     _page(at, "Investment")
     assert at.number_input(key="capex_AC22").value == 0.0
-    assert at.slider(key="budget").value == 15000
+    assert at.number_input(key="horizon").value == 12
+    assert at.slider(key="budget").value == 105000
+    assert at.selectbox(key="max_sites").value == 2
+    assert at.radio(key="inv_method").value == "Greedy top-N"
+    assert at.multiselect(key="inv_types").value == ["AC22"]
+    # Backend values alone miss browser remount regressions: the widget protocol
+    # must explicitly send retained values instead of showing config defaults.
+    assert at.number_input(key="capex_AC22").proto.set_value
+    assert at.number_input(key="capex_AC22").proto.value == 0.0
+    assert at.number_input(key="horizon").proto.set_value
+    assert at.number_input(key="horizon").proto.value == 12
+    assert at.slider(key="budget").proto.set_value
+    assert list(at.slider(key="budget").proto.value) == [105000]
+    assert at.selectbox(key="max_sites").proto.set_value
+    assert at.selectbox(key="max_sites").proto.raw_value == "2"
+    assert at.radio(key="inv_method").proto.set_value
+    assert at.radio(key="inv_method").proto.raw_value == "Greedy top-N"
+    assert at.multiselect(key="inv_types").proto.set_value
+    assert list(at.multiselect(key="inv_types").proto.raw_values) == ["AC22"]
+    at.number_input(key="horizon").set_value(14).run()
+    at.number_input(key="capex_AC22").set_value(1000.0).run()
+    assert not at.exception and not at.error
+    assert at.number_input(key="horizon").value == 14
+    assert at.number_input(key="horizon").proto.value == 14
+    assert at.number_input(key="capex_AC22").value == 1000.0
+    assert at.number_input(key="capex_AC22").proto.value == 1000.0
+    assert "Total NPV, 14 y" in _html(at)
+    assert all(widget.proto.HasField("default") for widget in at.number_input)
+    assert at.selectbox(key="max_sites").proto.HasField("default")
+    assert not any("also had its value set via the Session State API" in record.getMessage()
+                   for record in caplog.records)
 
 
 def test_investment_download_matches_current_controls(sa, monkeypatch):

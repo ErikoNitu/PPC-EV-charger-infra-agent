@@ -187,7 +187,7 @@ def _summary(meta: dict, dec: pd.DataFrame, ctx: Ctx, n_review: int) -> None:
         k = kp.set_index("controller")
         lp, unc = k.loc["lp_p90"], k.loc["uncontrolled"]
         parts.append(f"At hub {ops['hub_id']} the LP schedule delivers {lp.energy_delivered_kwh:.0f} kWh, meets "
-                     f"{lp.requests_fully_met_share:.0%} of requests and costs €{lp.energy_cost_eur:.2f} versus "
+                     f"{lp.requests_fully_met_share:.0%} of replayed energy targets and costs €{lp.energy_cost_eur:.2f} versus "
                      f"€{unc.energy_cost_eur:.2f} uncontrolled; transformer overload is "
                      f"{lp.transformer_overload_hours:.1f} h (uncontrolled {unc.transformer_overload_hours:.1f} h).")
     sites = dec[(dec.type == "site") & dec.action.str.startswith("select ")]

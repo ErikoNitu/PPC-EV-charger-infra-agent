@@ -11,7 +11,7 @@ import streamlit as st
 
 from app import data
 from app.theme import COMPONENT_COLORS, COMPONENT_NAMES, esc, eur, kpi_row, md, pill, stack, table
-from app.views import Ctx, cell_name, cell_sub, headroom_after
+from app.views import Ctx, cell_name, cell_sub, headroom_after, price_source_label
 from gridsight.contracts.config import load_config
 from gridsight.planning import finance
 from gridsight.planning.portfolio import greedy_select, ilp_select, planning_param
@@ -20,39 +20,54 @@ from gridsight.planning.site_scoring import rescore_financials
 N_TABLE = 12
 
 
-def _assumptions(cfg: dict, opcom_mean: float | None) -> dict:
+def _seed_preference(key: str, default) -> None:
+    """Initialize once; the widget receives its value through Session State."""
+    if key not in st.session_state or st.session_state[key] is None:
+        st.session_state[key] = default
+
+
+def _number_input(label: str, *, key: str, default: int | float, **kwargs) -> int | float:
+    _seed_preference(key, default)
+    # The intrinsic value='min' default keeps the widget mandatory and avoids
+    # competing with the value explicitly synchronized through Session State.
+    return st.number_input(label, key=key, **kwargs)
+
+
+def _assumptions(cfg: dict, price_mean: float | None, price_source: str) -> dict:
     fin = copy.deepcopy(cfg["financial"])
     with st.container(key="card_assumptions"):
         md('<div style="display:flex;justify-content:space-between"><b>Assumptions</b>'
            '<span class="gs-sub" style="margin:0">editable · feeds NPV</span></div>')
         for t in fin["charger_types"]:
-            fin["charger_types"][t]["capex_eur"] = st.number_input(
+            fin["charger_types"][t]["capex_eur"] = _number_input(
                 f"Capex, {t} (€/charger)", min_value=0.0, step=500.0, key=f"capex_{t}", format="%.0f",
-                value=float(fin["charger_types"][t]["capex_eur"]))
-        fin["tariff_eur_per_kwh"] = st.number_input("Default charging tariff (€/kWh)", min_value=0.0, step=0.01,
-                                                    value=float(fin["tariff_eur_per_kwh"]), key="tariff")
+                default=float(fin["charger_types"][t]["capex_eur"]))
+        fin["tariff_eur_per_kwh"] = _number_input("Default charging tariff (€/kWh)", min_value=0.0, step=0.01,
+                                                  default=float(fin["tariff_eur_per_kwh"]), key="tariff")
         for t, charger in fin["charger_types"].items():
             if "tariff_eur_per_kwh" in charger:
-                charger["tariff_eur_per_kwh"] = st.number_input(
+                charger["tariff_eur_per_kwh"] = _number_input(
                     f"Charging tariff, {t} (€/kWh)", min_value=0.0, step=0.01, key=f"tariff_{t}",
-                    value=float(charger["tariff_eur_per_kwh"]), help="Overrides the default tariff for this charger type.")
-        help_ = f"OPCOM day-ahead mean on the run day: {opcom_mean:.0f} €/MWh (wholesale only)" if opcom_mean else None
-        fin["energy_cost_eur_per_kwh"] = st.number_input(
+                    default=float(charger["tariff_eur_per_kwh"]),
+                    help="Overrides the default tariff for this charger type.")
+        help_ = (f"{price_source} mean on the run day: {price_mean:.0f} €/MWh (wholesale only)"
+                 if price_mean is not None else None)
+        fin["energy_cost_eur_per_kwh"] = _number_input(
             "Energy cost incl. network (€/kWh)", min_value=0.0, step=0.01, key="ecost", help=help_,
-            value=finance.assumption(fin, "energy_cost_eur_per_kwh"))
-        fin["opex_fraction_of_capex"] = st.number_input(
+            default=finance.assumption(fin, "energy_cost_eur_per_kwh"))
+        fin["opex_fraction_of_capex"] = _number_input(
             "O&M (% capex/yr)", min_value=0.0, step=0.5, key="opex",
-            value=100 * finance.assumption(fin, "opex_fraction_of_capex")) / 100
-        fin["max_utilisation"] = st.number_input("Max utilisation (% of year at rated power)", min_value=1.0,
+            default=100 * finance.assumption(fin, "opex_fraction_of_capex")) / 100
+        fin["max_utilisation"] = _number_input("Max utilisation (% of year at rated power)", min_value=1.0,
                                                  max_value=100.0, step=1.0, key="util",
-                                                 value=100 * finance.assumption(fin, "max_utilisation")) / 100
-        fin["discount_rate"] = st.number_input("Discount rate (%)", min_value=0.0, step=0.5, key="disc",
-                                               value=100 * float(fin["discount_rate"])) / 100
-        fin["horizon_years"] = st.number_input("Horizon (years)", min_value=1, max_value=30, step=1, key="horizon",
-                                               value=int(fin["horizon_years"]))
-        fin["ev_growth_multiplier_per_year"] = st.number_input(
+                                                 default=100 * finance.assumption(fin, "max_utilisation")) / 100
+        fin["discount_rate"] = _number_input("Discount rate (%)", min_value=0.0, step=0.5, key="disc",
+                                             default=100 * float(fin["discount_rate"])) / 100
+        fin["horizon_years"] = _number_input("Horizon (years)", min_value=1, max_value=30, step=1, key="horizon",
+                                             default=int(fin["horizon_years"]))
+        fin["ev_growth_multiplier_per_year"] = _number_input(
             "EV adoption multiplier (×/year, scenario)", min_value=0.5, max_value=2.0, step=0.05, key="growth",
-            value=float(fin["ev_growth_multiplier_per_year"]))
+            default=float(fin["ev_growth_multiplier_per_year"]))
         md('<div class="gs-sub" style="margin-top:4px">EV adoption is a scenario multiplier, not a model output. '
            "Defaults come from <code>configs/default.yaml</code> and <code>planning/finance.py</code>.</div>")
     return fin
@@ -95,22 +110,26 @@ def render(ctx: Ctx) -> None:
         md(f'<div class="gs-sub" style="margin:4px 0 12px">Pick up to N hubs under a budget, a minimum spacing of '
            f'{spacing / 1000:.1f} km and per-transformer capacity</div>')
     with head_r:
+        _seed_preference("inv_method", "Portfolio (integer program)")
         method = st.radio("Method", ["Portfolio (integer program)", "Greedy top-N"], horizontal=True,
                           key="inv_method", label_visibility="collapsed")
     types = sorted(ctx.sa.charger_type.unique())
     with st.container(key="card_controls"):
         c1, c2, c3 = st.columns([3, 1, 2.2])
-        budget = c1.slider("Budget (€)", 10_000, 1_000_000, budget_default, step=5_000, key="budget",
+        _seed_preference("budget", budget_default)
+        _seed_preference("max_sites", sites_default)
+        _seed_preference("inv_types", types)
+        budget = c1.slider("Budget (€)", 10_000, 1_000_000, step=5_000, key="budget",
                            format="€%d")
-        n_sites = c2.selectbox("Max sites", list(range(1, 11)), index=sites_default - 1, key="max_sites")
-        chosen = c3.multiselect("Charger", types, default=types, key="inv_types")
+        n_sites = c2.selectbox("Max sites", list(range(1, 11)), key="max_sites")
+        chosen = c3.multiselect("Charger", types, key="inv_types")
 
     with st.container(key="investment_layout"):
         main_col, side = st.columns([3, 1.25], gap="medium")
     ts = data.read_table("ops_timeseries.csv", ctx.out)
-    opcom = float(ts.price_eur_mwh.mean()) if ts is not None and "price_eur_mwh" in ts else None
+    price_mean = float(ts.price_eur_mwh.mean()) if ts is not None and "price_eur_mwh" in ts else None
     with side:
-        fin = _assumptions(cfg, opcom)
+        fin = _assumptions(cfg, price_mean, price_source_label(ctx))
     cfg["financial"] = fin
     sa = rescore_financials(ctx.sa, fin)
     pool = sa[sa.charger_type.isin(chosen)] if chosen else sa.iloc[0:0]

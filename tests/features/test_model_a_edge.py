@@ -1,6 +1,8 @@
 """Edge-case tests for the Model A feature pipeline (GRI-29). Inline synthetic history only; no network."""
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -91,6 +93,15 @@ def test_mean_same_hour_7d_is_nanmean_of_the_previous_seven_days(history, weathe
     s = history[history.site_id == "s0"].set_index("ts").energy_kwh
     prev = [s.get(START - pd.Timedelta(days=d)) for d in range(1, 8)]
     assert f.mean_same_hour_7d.iloc[0] == pytest.approx(np.nanmean(np.array(prev, dtype=float)))
+
+
+def test_mixed_missing_same_hour_history_preserves_nan_without_warning():
+    history = _hourly("s0", "2025-05-19", 1, lambda _: 12.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        features = build_features(history, None, ["s0"], START, horizon_h=2)
+    assert features.mean_same_hour_7d.iloc[0] == 12.0
+    assert pd.isna(features.mean_same_hour_7d.iloc[1])
 
 
 def test_recent_24h_mean_uses_only_history_before_start(history, weather):
