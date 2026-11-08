@@ -1,4 +1,4 @@
-"""GridSight dashboard (Streamlit). Reads pipeline outputs only; `Run agent` re-runs `gridsight.run`.
+"""GridSight dashboard with trained world-model previews; `Run agent` re-runs `gridsight.run`.
 
     make app            # or: streamlit run app/main.py
 Output directory: GRIDSIGHT_OUTPUT_DIR (default outputs/); site assessment: GRIDSIGHT_SITE_ASSESSMENT.
